@@ -859,9 +859,36 @@ impl State {
             // predicate rather than the bare `is_new_top`
             // flag, and a bet that is not a new top
             // leaves the recorded top seat exactly as
-            // before.
+            // before. The absent top-seat update
+            // branch is likewise the Verus-proved
+            // `top_seat_update_absent_is_chosen`
+            // (#79): chosen exactly when this seat's
+            // bet is not a new top, and never
+            // otherwise, so leaving the recorded top
+            // seat unchanged keys on the proved
+            // predicate rather than the bare
+            // fallthrough after the top-seat update
+            // branch. In its `else if` the new-top
+            // half is therefore always false —
+            // determined by the top-seat update
+            // branch above it — so no other
+            // combination reaches it; it is kept as
+            // the proved, named decision, and the
+            // trailing `else` is unreachable and
+            // leaves the recorded top seat unchanged
+            // defensively.
             if dekki_ledger::top_seat_update_is_chosen(is_new_top) {
                 top_seat = Some(seat);
+            } else if dekki_ledger::top_seat_update_absent_is_chosen(is_new_top) {
+                // Not a new top: recorded top seat left unchanged.
+            } else {
+                // Unreachable: the top-seat update branch above
+                // determines the new-top half false here.
+                debug_assert!(
+                    false,
+                    "top-seat update branch choice fell through: \
+                     is_new_top={is_new_top}"
+                );
             }
         }
         // The return decision is the Verus-proved

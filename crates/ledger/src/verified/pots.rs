@@ -11175,3 +11175,56 @@ verus! {
         !has_rank_entry
     }
 }
+
+/// Whether the absent
+/// top-seat update
+/// branch is chosen in
+/// the uncalled-excess
+/// scan: exactly when
+/// this seat's bet is
+/// not a new top, so
+/// the recorded top
+/// seat is left exactly
+/// as before. When the
+/// bet is a new top,
+/// the branch is never
+/// chosen and the top
+/// seat is recorded
+/// instead. The Hold'em
+/// module calls this
+/// for its production
+/// uncalled-excess scan
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the top-seat
+/// update branch, whose
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`top_seat_update_is_chosen`],
+/// the sibling over the
+/// same new-top half.
+#[cfg(not(dekki_verus))]
+pub const fn top_seat_update_absent_is_chosen(is_new_top: bool) -> bool {
+    !is_new_top
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent top-seat update
+// branch being chosen to exactly the bet not being a new
+// top — chosen when the new-top half fails, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn top_seat_update_absent_is_chosen(is_new_top: bool)
+        -> (result: bool)
+        ensures
+            result == !is_new_top,
+    {
+        !is_new_top
+    }
+}
