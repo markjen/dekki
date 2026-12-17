@@ -27,9 +27,10 @@ use dekki_ledger::{
     board_card_count, board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen,
     burn_card_count, button_deal_is_admissible, button_is_dealable,
     button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered, call_payment,
-    call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_is_chosen,
-    capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, check_refusal_absent_is_chosen, check_refusal_is_chosen, chips_conserved,
+    call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
+    candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
+    check_refusal_absent_is_chosen, check_refusal_is_chosen, chips_conserved,
     config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
     config_refusal_is_chosen, configured_button_deal_is_admissible,
     configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
@@ -7141,4 +7142,21 @@ fn deal_wrong_seat_count_refusal_absent_is_chosen_exactly_when_seat_count_valid(
     // count never does.
     assert!(deal_wrong_seat_count_refusal_absent_is_chosen(true));
     assert!(!deal_wrong_seat_count_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn candidate_seat_return_absent_is_chosen_exactly_when_the_seat_is_not_a_candidate() {
+    // The Verus contract (#79) pins the
+    // absent candidate-seat-return
+    // branch being chosen to
+    // exactly a non-candidate seat.
+    // These cases pin the same
+    // answer at the API the
+    // Hold'em module calls in its
+    // clockwise next-turn search: a
+    // non-candidate seat advances
+    // the search, and a candidate
+    // seat never does.
+    assert!(candidate_seat_return_absent_is_chosen(false));
+    assert!(!candidate_seat_return_absent_is_chosen(true));
 }
