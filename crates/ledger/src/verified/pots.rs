@@ -11822,3 +11822,54 @@ verus! {
         has_winners
     }
 }
+
+/// Whether the absent
+/// winner-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `credits`: exactly
+/// when the winner is
+/// admissible (valid
+/// seat, not a duplicate,
+/// and eligible), so it
+/// proceeds to be counted
+/// toward the split. Only
+/// an inadmissible winner
+/// is refused instead.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// proceed-to-counting
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this predicate
+/// carries through. It
+/// complements
+/// [`winner_refusal_is_chosen`],
+/// the sibling over the
+/// same admissible half.
+#[cfg(not(dekki_verus))]
+pub const fn winner_refusal_absent_is_chosen(winner_admissible: bool) -> bool {
+    winner_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent winner-refusal
+// branch being chosen to exactly an admissible winner —
+// chosen when the admissible half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_refusal_absent_is_chosen(winner_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == winner_admissible,
+    {
+        winner_admissible
+    }
+}
