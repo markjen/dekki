@@ -2109,8 +2109,21 @@ impl Holdem {
         // when the wager is not admissible (not
         // may-be-offered, or target not legal). It still
         // follows the max-target overflow refusal above,
-        // so overflow precedence is preserved.
-        if dekki_ledger::wager_refusal_is_chosen(dekki_ledger::wager_is_admissible(
+        // so overflow precedence is preserved. The absent
+        // wager-refusal branch is likewise the
+        // Verus-proved `wager_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the wager is
+        // admissible, and never otherwise, so computing
+        // the additional chips below keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the refusal branch. In its `else if` the
+        // admissibility half is therefore always true
+        // — determined by the refusal branch above it —
+        // so no other combination reaches it; it is kept
+        // as the proved, named decision, and the trailing
+        // `else` is unreachable and computes the
+        // additional chips defensively.
+        let is_admissible = dekki_ledger::wager_is_admissible(
             may_be_offered,
             max_target.is_some_and(|max_target| {
                 dekki_ledger::wager_target_is_legal(
@@ -2121,8 +2134,18 @@ impl Holdem {
                     min_full,
                 )
             }),
-        )) {
+        );
+        if dekki_ledger::wager_refusal_is_chosen(is_admissible) {
             return Err(Error::IllegalAction);
+        } else if dekki_ledger::wager_refusal_absent_is_chosen(is_admissible) {
+            // Admissible wager: proceed to additional chips below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the admissibility half true here.
+            debug_assert!(
+                false,
+                "wager refusal branch choice fell through: is_admissible={is_admissible}"
+            );
         }
         // The chips the wager moves are the Verus-proved
         // `wager_additional_chips` (#79): the model's
