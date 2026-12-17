@@ -399,7 +399,9 @@
 //! fold-win-is-chosen predicate
 //! [`fold_win_is_chosen`], and the
 //! river-showdown-is-chosen predicate
-//! [`river_showdown_is_chosen`] (#79).
+//! [`river_showdown_is_chosen`], and the
+//! betting-resumption-is-chosen predicate
+//! [`betting_resumption_is_chosen`] (#79).
 
 mod verified;
 
@@ -409,11 +411,11 @@ pub use verified::pots::{
     all_in_is_offered, all_in_refusal_is_chosen, all_in_wager_is_chosen,
     automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
     automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank, betting_is_live,
-    betting_resumes, betting_turn_is_live, blind_payment, blind_raise_consistent,
-    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
-    board_is_complete, board_refusal_is_chosen, burn_card_count, button_deal_is_admissible,
-    button_is_dealable, button_refusal_is_chosen, call_is_offered, call_payment,
-    call_refusal_is_chosen, capped_seat_count, capped_seat_value,
+    betting_resumes, betting_resumption_is_chosen, betting_turn_is_live, blind_payment,
+    blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
+    board_card_count, board_is_complete, board_refusal_is_chosen, burn_card_count,
+    button_deal_is_admissible, button_is_dealable, button_refusal_is_chosen, call_is_offered,
+    call_payment, call_refusal_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
     chips_conserved, config_invalid_blinds_refusal_is_chosen, config_is_valid,
     config_refusal_is_chosen, configured_button_deal_is_admissible,

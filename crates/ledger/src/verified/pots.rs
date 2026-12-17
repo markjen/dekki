@@ -10206,3 +10206,50 @@ verus! {
         is_river
     }
 }
+
+/// Whether the betting
+/// resumption branch is
+/// chosen in the Hold'em
+/// module's street close:
+/// exactly when betting
+/// resumes on the newly
+/// dealt street, so the
+/// turn is seated and the
+/// hand waits for action
+/// instead of running out.
+/// When betting does not
+/// resume, the branch is
+/// never chosen and the
+/// all-in runout closes the
+/// street at once exactly
+/// as before. The Hold'em
+/// module calls this for
+/// its production
+/// betting-resumption
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare betting-resumes
+/// flag, whose acceptance
+/// this predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn betting_resumption_is_chosen(resumes: bool) -> bool {
+    resumes
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the betting-resumption branch
+// being chosen to exactly betting resuming — chosen when
+// the betting-resumes half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn betting_resumption_is_chosen(resumes: bool)
+        -> (result: bool)
+        ensures
+            result == resumes,
+    {
+        resumes
+    }
+}
