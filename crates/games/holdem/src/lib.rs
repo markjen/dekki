@@ -1609,11 +1609,30 @@ impl Holdem {
         // chosen exactly when the hand is heads-up, and never
         // otherwise, so seating the button first keys on the
         // proved predicate rather than the bare heads-up flag.
-        let first = if dekki_ledger::heads_up_first_actor_is_chosen(dekki_ledger::is_heads_up(
-            count_u64(eligible.len()),
-        )) {
+        // The multiway first-actor branch is likewise the
+        // Verus-proved `multiway_first_actor_is_chosen` (#79):
+        // chosen exactly when the hand is not heads-up, and
+        // never otherwise, so seating the seat clockwise from
+        // the big blind first keys on the proved predicate
+        // rather than the bare `else` after the heads-up
+        // branch. In its `else if` the heads-up half is
+        // therefore always false — fixed by the heads-up
+        // branch above it — so no other combination reaches
+        // it; it is kept as the proved, named decision, and
+        // the trailing `else` is unreachable and seats the
+        // same clockwise seat defensively.
+        let heads_up = dekki_ledger::is_heads_up(count_u64(eligible.len()));
+        let first = if dekki_ledger::heads_up_first_actor_is_chosen(heads_up) {
             button
+        } else if dekki_ledger::multiway_first_actor_is_chosen(heads_up) {
+            state.next_clockwise(big_seat)
         } else {
+            // Unreachable: the heads-up branch above fixes
+            // the heads-up half false here.
+            debug_assert!(
+                false,
+                "first-actor branch choice fell through: heads_up={heads_up}"
+            );
             state.next_clockwise(big_seat)
         };
         state.turn = state.first_clockwise_from(first, &state.needs_action());

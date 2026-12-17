@@ -10632,3 +10632,49 @@ verus! {
         is_listed_eligible
     }
 }
+
+/// Whether the multiway
+/// first-actor branch is
+/// chosen at the Hold'em deal:
+/// exactly when the hand is
+/// not heads-up, so preflop
+/// action starts with the
+/// first seat clockwise from
+/// the big blind. When the
+/// hand is heads-up, the
+/// branch is never chosen and
+/// the button acts first
+/// instead. The Hold'em
+/// module calls this for its
+/// production first-actor
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare `else` after
+/// the heads-up first-actor
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`heads_up_first_actor_is_chosen`],
+/// the sibling over the same
+/// heads-up half.
+#[cfg(not(dekki_verus))]
+pub const fn multiway_first_actor_is_chosen(is_heads_up: bool) -> bool {
+    !is_heads_up
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the multiway first-actor
+// branch being chosen to exactly the hand not being
+// heads-up — chosen when the heads-up half fails, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn multiway_first_actor_is_chosen(is_heads_up: bool)
+        -> (result: bool)
+        ensures
+            result == !is_heads_up,
+    {
+        !is_heads_up
+    }
+}
