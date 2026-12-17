@@ -11228,3 +11228,55 @@ verus! {
         !is_new_top
     }
 }
+
+/// Whether the absent
+/// last-kept update
+/// branch is chosen in
+/// the Hold'em module's
+/// `decompose`: exactly
+/// when the level is
+/// dropped, so the last
+/// kept level is left
+/// exactly as before.
+/// When the level is
+/// kept, the branch is
+/// never chosen and the
+/// level is recorded as
+/// the last kept one
+/// instead. The Hold'em
+/// module calls this
+/// for its production
+/// last-kept update
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the last-kept
+/// update branch, whose
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`last_kept_update_is_chosen`],
+/// the sibling over the
+/// same kept half.
+#[cfg(not(dekki_verus))]
+pub const fn last_kept_update_absent_is_chosen(level_is_kept: bool) -> bool {
+    !level_is_kept
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent last-kept update
+// branch being chosen to exactly the level being dropped
+// — chosen when the kept half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn last_kept_update_absent_is_chosen(level_is_kept: bool)
+        -> (result: bool)
+        ensures
+            result == !level_is_kept,
+    {
+        !level_is_kept
+    }
+}

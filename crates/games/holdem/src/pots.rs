@@ -346,9 +346,33 @@ pub fn decompose(
         // the level as the last kept one keys on
         // the proved predicate rather than the bare
         // `keep` flag, and a dropped level leaves
-        // the last kept level unchanged.
+        // the last kept level unchanged. The absent
+        // last-kept update branch is likewise the
+        // Verus-proved
+        // `last_kept_update_absent_is_chosen` (#79):
+        // chosen exactly when the level is dropped,
+        // and never otherwise, so leaving the last
+        // kept level unchanged keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the last-kept update branch. In its
+        // `else if` the kept half is therefore always
+        // false — determined by the last-kept update
+        // branch above it — so no other combination
+        // reaches it; it is kept as the proved, named
+        // decision, and the trailing `else` is
+        // unreachable and leaves the last kept level
+        // unchanged defensively.
         if dekki_ledger::last_kept_update_is_chosen(keep) {
             last_kept = Some(level);
+        } else if dekki_ledger::last_kept_update_absent_is_chosen(keep) {
+            // Dropped level: last kept level left unchanged.
+        } else {
+            // Unreachable: the last-kept update branch above
+            // determines the kept half false here.
+            debug_assert!(
+                false,
+                "last-kept update branch choice fell through: keep={keep}"
+            );
         }
         keep
     });
