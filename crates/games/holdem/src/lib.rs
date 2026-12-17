@@ -2141,11 +2141,34 @@ impl Holdem {
         // exactly when the wager is on the river, and
         // never otherwise, so recording the river
         // aggressor keys on the proved predicate rather
-        // than the bare street-is-river flag.
-        if dekki_ledger::river_aggressor_record_is_chosen(dekki_ledger::street_is_river(
-            state.street == Street::River,
-        )) {
+        // than the bare street-is-river flag. The
+        // absent-record branch is likewise the
+        // Verus-proved
+        // `river_aggressor_record_absent_is_chosen`
+        // (#79): chosen exactly when the wager is
+        // not on the river, and never otherwise, so
+        // recording no river aggressor keys on the
+        // proved predicate rather than the bare
+        // fallthrough after the river-aggressor
+        // record branch. In its `else if` the
+        // street-is-river half is therefore always
+        // false — fixed by the record branch above
+        // it — so no other combination reaches it;
+        // it is kept as the proved, named decision,
+        // and the trailing `else` is unreachable and
+        // records no river aggressor defensively.
+        let is_river = dekki_ledger::street_is_river(state.street == Street::River);
+        if dekki_ledger::river_aggressor_record_is_chosen(is_river) {
             state.river_aggressor = Some(seat);
+        } else if dekki_ledger::river_aggressor_record_absent_is_chosen(is_river) {
+            // Non-river wager: no river aggressor recorded.
+        } else {
+            // Unreachable: the record branch above fixes
+            // the street-is-river half false here.
+            debug_assert!(
+                false,
+                "river-aggressor record branch choice fell through: is_river={is_river}"
+            );
         }
     }
 

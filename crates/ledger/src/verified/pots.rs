@@ -10966,3 +10966,53 @@ verus! {
         !may_be_offered
     }
 }
+
+/// Whether the absent
+/// river-aggressor record
+/// branch is chosen for
+/// wager handling: exactly
+/// when the wager is not
+/// on the river, so no
+/// river aggressor is
+/// recorded. When the
+/// wager is on the river,
+/// the branch is never
+/// chosen and the river
+/// aggressor is recorded
+/// instead. The Hold'em
+/// module calls this for
+/// its production wager
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the
+/// river-aggressor record
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`river_aggressor_record_is_chosen`],
+/// the sibling over the
+/// same street-is-river
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn river_aggressor_record_absent_is_chosen(is_river: bool) -> bool {
+    !is_river
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent river-aggressor
+// record branch being chosen to exactly the wager not
+// being on the river — chosen when the street-is-river
+// half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn river_aggressor_record_absent_is_chosen(is_river: bool)
+        -> (result: bool)
+        ensures
+            result == !is_river,
+    {
+        !is_river
+    }
+}
