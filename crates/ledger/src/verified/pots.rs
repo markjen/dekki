@@ -13161,3 +13161,57 @@ verus! {
         !fold
     }
 }
+
+/// Whether the absent
+/// wager-offer branch is
+/// chosen in the Hold'em
+/// module's legal-action
+/// listing: exactly when
+/// [`wager_range`] returned
+/// no range
+/// (`wager is None`), so
+/// no WagerTo action is
+/// listed. Only a present
+/// wager range lists the
+/// WagerTo action instead.
+/// The Hold'em module
+/// calls this for its
+/// production wager-offer
+/// decision inside
+/// `legal_actions`, so
+/// listing no WagerTo
+/// action keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the offered-wager
+/// branch, whose exact
+/// negation this predicate
+/// carries through. It
+/// complements
+/// [`wager_is_offered`],
+/// the sibling over the
+/// same wager-range half,
+/// and follows
+/// [`fold_offer_absent_is_chosen`],
+/// its sibling in the
+/// legal-action listing.
+#[cfg(not(dekki_verus))]
+pub fn wager_offer_absent_is_chosen(wager: Option<(u64, u64)>) -> bool {
+    wager.is_none()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent wager-offer branch
+// being chosen to exactly no wager range — chosen when
+// `wager_range` returned no range, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_offer_absent_is_chosen(wager: Option<(u64, u64)>)
+        -> (result: bool)
+        ensures
+            result == (wager is None),
+    {
+        wager.is_none()
+    }
+}

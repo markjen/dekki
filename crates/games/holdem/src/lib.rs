@@ -3220,10 +3220,28 @@ impl GameModule for Holdem {
         // `wager_range` returned a range, the model's
         // `WagerTo(p, target)` (`spec/HoldemBetting.tla`);
         // the action carries the range's minimum target.
+        // The absent wager-offer branch is likewise the
+        // Verus-proved `wager_offer_absent_is_chosen`
+        // (#79): chosen exactly when `wager_range`
+        // returned no range, and never otherwise, so
+        // listing no WagerTo action keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the offered-wager branch. The trailing
+        // `else` is reached only if the wager range is
+        // both present and absent, which
+        // `wager_is_offered` excludes, so it is
+        // unreachable and likewise lists no WagerTo
+        // action defensively.
         if dekki_ledger::wager_is_offered(options.wager)
             && let Some((min_target, _)) = options.wager
         {
             actions.push(Action::WagerTo(min_target));
+        } else if dekki_ledger::wager_offer_absent_is_chosen(options.wager) {
+            // No wager range: no WagerTo action is listed.
+        } else {
+            // Unreachable: the offered-wager branch above
+            // determines the wager range present here.
+            debug_assert!(false, "wager-offer branch choice fell through");
         }
         // The offered all-in is the Verus-proved
         // `all_in_is_offered` (#79): offered exactly when
