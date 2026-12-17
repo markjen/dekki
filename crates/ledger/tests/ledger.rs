@@ -65,8 +65,9 @@ use dekki_ledger::{
     min_full_wager_target, multiway_blind_seats_is_chosen, multiway_first_actor_is_chosen,
     next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
     not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
-    opening_current_bet, pot_holds_chips, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
-    refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    opening_current_bet, pot_holds_chips, ranked_seat_reveal_absent_is_chosen,
+    ranked_seat_reveal_is_chosen, refund_credit_is_chosen, refund_pot_bad_seat_refusal_is_chosen,
+    refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_record_absent_is_chosen, river_aggressor_record_is_chosen,
     river_aggressor_shows_first, river_showdown_is_chosen, same_contributor_membership,
@@ -6675,4 +6676,20 @@ fn hole_card_evaluation_absent_is_chosen_exactly_when_no_hole_entry_is_present()
     // never is.
     assert!(hole_card_evaluation_absent_is_chosen(false));
     assert!(!hole_card_evaluation_absent_is_chosen(true));
+}
+
+#[test]
+fn ranked_seat_reveal_absent_is_chosen_exactly_when_no_rank_entry_is_present() {
+    // The Verus contract (#79) pins the
+    // absent ranked-seat reveal branch
+    // being chosen to exactly no rank
+    // entry being present. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls in show
+    // order: a seat with no entry is
+    // passed over without a
+    // reveal/muck decision, and a seat
+    // with an entry never is.
+    assert!(ranked_seat_reveal_absent_is_chosen(false));
+    assert!(!ranked_seat_reveal_absent_is_chosen(true));
 }
