@@ -37786,6 +37786,20 @@ mod tests {
                 Some(Some(without == SEATS)),
                 "hand {hand}"
             );
+            // No genuine hand reaches `without == SEATS`
+            // (see the helper's doc), so the answer is
+            // explicitly `false` for every recorded hand
+            // here, never `true`.
+            assert_eq!(
+                mixed.all_seats_without_unique_cards_left_for_hand(hand),
+                Some(false),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_unique_cards_left_for_hand(hand),
+                Some(Some(false)),
+                "hand {hand}"
+            );
             assert_eq!(
                 mixed.validated_all_seats_without_unique_cards_left_for_hand(hand),
                 Some(mixed.all_seats_without_unique_cards_left_for_hand(hand)),
