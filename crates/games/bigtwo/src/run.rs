@@ -51507,10 +51507,11 @@ mod tests {
         let mixed = run_with(vec![standard.clone(), pair, all_unique, triple], 5);
         // Seats without a distinct-repeated tie size and
         // without a distinct-unique tie size:
-        // standard (0, SEATS), pair (2, 2), all-repeated
-        // (SEATS, 0), and triple (0, SEATS); the answer
+        // standard (SEATS, 0), pair (2, 2), all-unique
+        // (0, SEATS), and triple (SEATS, 0); the answer
         // is whether the first count exceeds the
-        // second, so only the all-repeated hand is true.
+        // second, so the standard and triple hands are
+        // true.
         for (hand, without_repeated, without_unique) in
             [(1u32, SEATS, 0u8), (2, 2, 2), (3, 0, SEATS), (4, SEATS, 0)]
         {
