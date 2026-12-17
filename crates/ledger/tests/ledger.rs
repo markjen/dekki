@@ -62,15 +62,16 @@ use dekki_ledger::{
     opening_current_bet, pot_holds_chips, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
     refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
-    river_aggressor_shows_first, same_contributor_membership, seat_can_act, seat_count_is_valid,
-    seat_has_hole_cards, seat_holds_turn, seat_index_from_number, seat_is_after_button,
-    seat_is_all_in, seat_is_candidate, seat_is_contender, seat_is_contributor, seat_is_duplicate,
-    seat_is_eligible, seat_is_folded, seat_is_listed_contender, seat_is_listed_eligible,
-    seat_is_mucked, seat_is_other, seat_is_ranked, seat_is_shown, seat_needs_action,
-    seat_number_from_index, seat_number_is_valid, seat_owes_chips, segment_merges_into_run,
-    segment_starts_new_run_is_chosen, show_order_is_complete, show_order_scan_is_chosen,
-    show_seat_drop_is_chosen, showdown_complete_contender_reveal_is_consistent,
-    showdown_contender_reveal_is_consistent, showdown_is_all_in, showdown_reveal_is_consistent,
+    river_aggressor_shows_first, river_showdown_is_chosen, same_contributor_membership,
+    seat_can_act, seat_count_is_valid, seat_has_hole_cards, seat_holds_turn,
+    seat_index_from_number, seat_is_after_button, seat_is_all_in, seat_is_candidate,
+    seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
+    seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
+    seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
+    seat_owes_chips, segment_merges_into_run, segment_starts_new_run_is_chosen,
+    show_order_is_complete, show_order_scan_is_chosen, show_seat_drop_is_chosen,
+    showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
+    showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
@@ -6347,4 +6348,18 @@ fn fold_win_is_chosen_exactly_when_it_is_a_fold_win() {
     // more contenders never is.
     assert!(fold_win_is_chosen(true));
     assert!(!fold_win_is_chosen(false));
+}
+
+#[test]
+fn river_showdown_is_chosen_exactly_when_the_street_is_the_river() {
+    // The Verus contract (#79) pins the
+    // river-close showdown branch being
+    // chosen to exactly a river close.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls in its street close: a
+    // river close goes to showdown,
+    // and an earlier street never does.
+    assert!(river_showdown_is_chosen(true));
+    assert!(!river_showdown_is_chosen(false));
 }

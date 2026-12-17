@@ -10163,3 +10163,46 @@ verus! {
         is_fold_win
     }
 }
+
+/// Whether the river-close
+/// showdown branch is
+/// chosen in the Hold'em
+/// module's street close:
+/// exactly when the closing
+/// street is the river, so
+/// the hand goes to showdown
+/// instead of advancing.
+/// When an earlier street
+/// closes, the branch is
+/// never chosen and the
+/// next street is dealt
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// river-showdown decision,
+/// so the decision keys on
+/// the proved predicate
+/// directly rather than the
+/// bare street-is-river flag,
+/// whose acceptance this
+/// predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn river_showdown_is_chosen(is_river: bool) -> bool {
+    is_river
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the river-close showdown
+// branch being chosen to exactly a river close — chosen
+// when the street-is-river half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn river_showdown_is_chosen(is_river: bool)
+        -> (result: bool)
+        ensures
+            result == is_river,
+    {
+        is_river
+    }
+}
