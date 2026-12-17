@@ -3120,7 +3120,23 @@ impl GameModule for Holdem {
         // and no later half can change it;
         // the predicate names and proves the
         // decision while error precedence
-        // is preserved.
+        // is preserved. The absent
+        // live-action-refusal branch is
+        // likewise the Verus-proved
+        // `live_action_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the live
+        // action is admissible, and never
+        // otherwise, so applying the action
+        // below keys on the proved predicate
+        // rather than the bare fallthrough after
+        // the refusal branch. In its `else if`
+        // the admissible half is therefore
+        // always true — determined by the
+        // refusal branch above it — so no other
+        // combination reaches it; it is kept as
+        // the proved, named decision, and the
+        // trailing `else` is unreachable and
+        // likewise proceeds defensively.
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -3130,10 +3146,9 @@ impl GameModule for Holdem {
         let action_admissible =
             dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn);
         let live_turn = action_admissible && state.is_live_turn(seat);
-        if dekki_ledger::live_action_refusal_is_chosen(dekki_ledger::live_action_is_admissible(
-            action_admissible,
-            live_turn,
-        )) {
+        let live_action_admissible =
+            dekki_ledger::live_action_is_admissible(action_admissible, live_turn);
+        if dekki_ledger::live_action_refusal_is_chosen(live_action_admissible) {
             return Err(
                 if dekki_ledger::hand_complete_refusal_is_chosen(hand_complete) {
                     Error::HandComplete
@@ -3165,6 +3180,14 @@ impl GameModule for Holdem {
                     Error::IllegalAction
                 },
             );
+        } else if dekki_ledger::live_action_refusal_absent_is_chosen(live_action_admissible) {
+            // Admissible live action: applying
+            // the action proceeds below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the admissible half true
+            // here.
+            debug_assert!(false, "live action refusal branch choice fell through");
         }
         let mut next = state.clone();
         let mut next_cards = cards.clone();
