@@ -10547,3 +10547,45 @@ verus! {
         is_absent
     }
 }
+
+/// Whether the candidate-seat
+/// return branch is chosen
+/// in the Hold'em clockwise
+/// turn search: exactly when
+/// the seat under inspection
+/// is a candidate, so that
+/// seat is returned as the
+/// next turn. When the seat
+/// is not a candidate, the
+/// branch is never chosen
+/// and the search moves on
+/// clockwise. The Hold'em
+/// module calls this for its
+/// production turn-search
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare candidate
+/// flag, whose acceptance
+/// this predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn candidate_seat_return_is_chosen(is_candidate: bool) -> bool {
+    is_candidate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the candidate-seat return
+// branch being chosen to exactly the seat being a
+// candidate — chosen when the candidate half holds, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn candidate_seat_return_is_chosen(is_candidate: bool)
+        -> (result: bool)
+        ensures
+            result == is_candidate,
+    {
+        is_candidate
+    }
+}
