@@ -170,9 +170,26 @@ pub fn evaluate_showdown(
         // entry keys on the proved predicate rather
         // than the bare presence of the entry, and a
         // contender with no entry is passed over
-        // exactly as before.
+        // exactly as before. The absent hole-card
+        // evaluation branch is likewise the
+        // Verus-proved
+        // `hole_card_evaluation_absent_is_chosen`
+        // (#79): chosen exactly when no hole-card
+        // entry is present for the contender, and
+        // never otherwise, so passing the contender
+        // over unranked keys on the proved predicate
+        // rather than the bare fallthrough after the
+        // hole-card evaluation branch. In its
+        // `else if` the hole-entry presence half is
+        // therefore always false — determined by the
+        // hole-card evaluation branch above it — so
+        // no other combination reaches it; it is
+        // kept as the proved, named decision, and
+        // the trailing `else` is unreachable and
+        // passes the contender over defensively.
         let hole_entry = hole.iter().find(|(holder, _)| *holder == seat);
-        if dekki_ledger::hole_card_evaluation_is_chosen(hole_entry.is_some()) {
+        let has_hole_entry = hole_entry.is_some();
+        if dekki_ledger::hole_card_evaluation_is_chosen(has_hole_entry) {
             let (_, cards) =
                 hole_entry.expect("hole-card evaluation chosen exactly when entry present");
             let seven = [
@@ -185,6 +202,16 @@ pub fn evaluate_showdown(
                 board_eval[4],
             ];
             ranked.push((seat, evaluate_7(seven)?));
+        } else if dekki_ledger::hole_card_evaluation_absent_is_chosen(has_hole_entry) {
+            // No hole-card entry: contender passed over unranked.
+        } else {
+            // Unreachable: the hole-card evaluation branch above
+            // determines the hole-entry presence half false here.
+            debug_assert!(
+                false,
+                "hole-card evaluation branch choice fell through: \
+                 has_hole_entry={has_hole_entry}"
+            );
         }
     }
 
