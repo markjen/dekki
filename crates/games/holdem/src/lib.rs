@@ -3052,9 +3052,32 @@ impl GameModule for Holdem {
         // predicate rather than the bare `street_ready` flag, and a
         // street that is not ready advances the turn exactly as
         // before.
-        if dekki_ledger::street_close_is_chosen(next.street_ready()) {
+        // The turn-advance branch is likewise the
+        // Verus-proved `turn_advance_is_chosen` (#79):
+        // chosen exactly when the street is not ready
+        // to close, and never otherwise, so advancing
+        // the turn keys on the proved predicate rather
+        // than the bare `else` after the street-close
+        // branch. In its `else if` the street-ready
+        // half is therefore always false — fixed by
+        // the street-close branch above it — so no
+        // other combination reaches it; it is kept as
+        // the proved, named decision, and the trailing
+        // `else` is unreachable and advances the turn
+        // the same way defensively.
+        let street_ready = next.street_ready();
+        if dekki_ledger::street_close_is_chosen(street_ready) {
             self.close_streets(&mut next, &mut next_cards, &mut events)?;
+        } else if dekki_ledger::turn_advance_is_chosen(street_ready) {
+            next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
         } else {
+            // Unreachable: the street-close branch
+            // above fixes the street-ready half false
+            // here.
+            debug_assert!(
+                false,
+                "turn-advance branch choice fell through: street_ready={street_ready}"
+            );
             next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
         }
         Ok(Transition {

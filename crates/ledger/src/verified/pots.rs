@@ -10678,3 +10678,49 @@ verus! {
         !is_heads_up
     }
 }
+
+/// Whether the turn-advance
+/// branch is chosen after a
+/// Hold'em action: exactly
+/// when the street is not
+/// ready to close, so the
+/// turn advances clockwise to
+/// the next seat that needs
+/// action. When the street is
+/// ready, the branch is never
+/// chosen and the street
+/// closes instead. The
+/// Hold'em module calls this
+/// for its production
+/// turn-advance decision, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than the bare
+/// `else` after the
+/// street-close branch, whose
+/// negation this predicate
+/// carries through. It
+/// complements
+/// [`street_close_is_chosen`],
+/// the sibling over the same
+/// street-ready half.
+#[cfg(not(dekki_verus))]
+pub const fn turn_advance_is_chosen(is_street_ready: bool) -> bool {
+    !is_street_ready
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the turn-advance branch being
+// chosen to exactly the street not being ready to close —
+// chosen when the street-ready half fails, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn turn_advance_is_chosen(is_street_ready: bool)
+        -> (result: bool)
+        ensures
+            result == !is_street_ready,
+    {
+        !is_street_ready
+    }
+}
