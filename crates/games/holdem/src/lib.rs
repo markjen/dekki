@@ -2030,13 +2030,36 @@ impl Holdem {
         // exactly when a wager may be offered, and
         // never otherwise, so computing the ceiling
         // keys on the proved predicate rather than
-        // the bare may-be-offered flag.
+        // the bare may-be-offered flag. The
+        // absent-ceiling branch is likewise the
+        // Verus-proved
+        // `wager_ceiling_absent_is_chosen` (#79):
+        // chosen exactly when no wager may be
+        // offered, and never otherwise, so
+        // computing no ceiling keys on the proved
+        // predicate rather than the bare `else`
+        // after the wager-ceiling branch. In its
+        // `else if` the may-be-offered half is
+        // therefore always false — fixed by the
+        // wager-ceiling branch above it — so no
+        // other combination reaches it; it is
+        // kept as the proved, named decision, and
+        // the trailing `else` is unreachable and
+        // computes no ceiling defensively.
         let max_target = if dekki_ledger::wager_ceiling_is_chosen(may_be_offered) {
             Some(
                 dekki_ledger::max_wager_target(state.street_bet[i], state.stacks[i])
                     .ok_or(Error::Overflow)?,
             )
+        } else if dekki_ledger::wager_ceiling_absent_is_chosen(may_be_offered) {
+            None
         } else {
+            // Unreachable: the wager-ceiling branch above fixes
+            // the may-be-offered half false here.
+            debug_assert!(
+                false,
+                "wager-ceiling branch choice fell through: may_be_offered={may_be_offered}"
+            );
             None
         };
         // Full-raise classification uses the same Verus-proved

@@ -84,12 +84,13 @@ use dekki_ledger::{
     street_ready_to_close, table_shape_is_valid, too_few_players_refusal_is_chosen,
     top_seat_update_is_chosen, turn_advance_is_chosen, turn_is_absent, uncalled_excess_amount,
     uncalled_scan_step, unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips,
-    wager_ceiling_is_chosen, wager_is_admissible, wager_is_full, wager_is_offered,
-    wager_may_be_offered, wager_range, wager_range_absent_is_chosen, wager_range_is_chosen,
-    wager_refusal_is_chosen, wager_target_is_legal, winner_bad_seat_refusal_is_chosen,
-    winner_duplicate_refusal_is_chosen, winner_ineligible_refusal_is_chosen, winner_is_admissible,
-    winner_is_eligible, winner_refusal_is_chosen, winner_share, winnerless_pot_is_refused,
-    winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
+    wager_ceiling_absent_is_chosen, wager_ceiling_is_chosen, wager_is_admissible, wager_is_full,
+    wager_is_offered, wager_may_be_offered, wager_range, wager_range_absent_is_chosen,
+    wager_range_is_chosen, wager_refusal_is_chosen, wager_target_is_legal,
+    winner_bad_seat_refusal_is_chosen, winner_duplicate_refusal_is_chosen,
+    winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
+    winner_refusal_is_chosen, winner_share, winnerless_pot_is_refused, winnerless_pot_is_skipped,
+    wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -6608,4 +6609,19 @@ fn wager_range_absent_is_chosen_exactly_when_no_wager_may_be_offered() {
     // may be offered never does.
     assert!(wager_range_absent_is_chosen(false));
     assert!(!wager_range_absent_is_chosen(true));
+}
+
+#[test]
+fn wager_ceiling_absent_is_chosen_exactly_when_no_wager_may_be_offered() {
+    // The Verus contract (#79) pins the
+    // absent wager-ceiling branch being
+    // chosen to exactly no wager may be
+    // offered. These cases pin the same
+    // answer at the API the Hold'em
+    // module calls for wager handling:
+    // no wager may be offered computes
+    // no ceiling, and a wager that may
+    // be offered never does.
+    assert!(wager_ceiling_absent_is_chosen(false));
+    assert!(!wager_ceiling_absent_is_chosen(true));
 }

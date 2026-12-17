@@ -10919,3 +10919,50 @@ verus! {
         !may_be_offered
     }
 }
+
+/// Whether the absent
+/// wager-ceiling branch is
+/// chosen for wager
+/// handling: exactly when
+/// no wager may be
+/// offered, so no wager
+/// ceiling is computed.
+/// When a wager may be
+/// offered, the branch is
+/// never chosen and the
+/// ceiling is computed
+/// instead. The Hold'em
+/// module calls this for
+/// its production wager
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare `else` after
+/// the wager-ceiling
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`wager_ceiling_is_chosen`],
+/// the sibling over the
+/// same may-be-offered
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn wager_ceiling_absent_is_chosen(may_be_offered: bool) -> bool {
+    !may_be_offered
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent wager-ceiling branch
+// being chosen to exactly no wager may be offered — chosen
+// when the may-be-offered half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_ceiling_absent_is_chosen(may_be_offered: bool)
+        -> (result: bool)
+        ensures
+            result == !may_be_offered,
+    {
+        !may_be_offered
+    }
+}
