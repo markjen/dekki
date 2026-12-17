@@ -1118,10 +1118,19 @@ fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
         // listed among the eligible seats may be picked
         // as the next eligible seat clockwise, so a seat
         // holding no chips is skipped exactly as the
-        // inline membership check skipped it.
-        if dekki_ledger::seat_is_listed_eligible(count_u64(
-            seats.iter().filter(|&listed| listed == &next).count(),
-        )) {
+        // inline membership check skipped it. The
+        // listed-eligible seat return branch itself is
+        // likewise the Verus-proved
+        // `listed_eligible_seat_return_is_chosen` (#79):
+        // chosen exactly when the seat is listed
+        // eligible, and never otherwise, so returning
+        // this seat keys on the proved predicate rather
+        // than the bare listed-eligible flag.
+        if dekki_ledger::listed_eligible_seat_return_is_chosen(
+            dekki_ledger::seat_is_listed_eligible(count_u64(
+                seats.iter().filter(|&listed| listed == &next).count(),
+            )),
+        ) {
             return next;
         }
         next = step(next);
