@@ -13269,3 +13269,67 @@ verus! {
         all_in_total.is_none()
     }
 }
+
+/// Whether the absent
+/// river-aggressor-shows-first
+/// branch is chosen in the
+/// Hold'em module's
+/// `evaluate_showdown`:
+/// exactly when no river
+/// aggressor is present, or
+/// the aggressor is not
+/// listed among the ranked
+/// contenders, so the first
+/// shower is instead the
+/// first contender clockwise
+/// from the button. Only a
+/// present, listed river
+/// aggressor shows first
+/// instead. The Hold'em
+/// module calls this for its
+/// production first-shower
+/// decision inside
+/// `evaluate_showdown`, so
+/// falling back to the
+/// clockwise search keys on
+/// the proved predicate
+/// directly rather than the
+/// bare fallthrough after the
+/// river-aggressor branch,
+/// whose exact negation this
+/// predicate carries
+/// through. It complements
+/// [`river_aggressor_shows_first`],
+/// the sibling over the same
+/// aggressor-presence and
+/// listed-contender halves,
+/// and follows
+/// [`all_in_offer_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn river_aggressor_shows_first_absent_is_chosen(
+    has_river_aggressor: bool,
+    is_listed_contender: bool,
+) -> bool {
+    !(has_river_aggressor && is_listed_contender)
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// river-aggressor-shows-first branch being chosen to
+// exactly no present, listed river aggressor — chosen
+// when either half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn river_aggressor_shows_first_absent_is_chosen(
+        has_river_aggressor: bool,
+        is_listed_contender: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == !(has_river_aggressor && is_listed_contender),
+    {
+        !(has_river_aggressor && is_listed_contender)
+    }
+}
