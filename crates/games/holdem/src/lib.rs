@@ -3168,9 +3168,27 @@ impl GameModule for Holdem {
         // The offered call is the Verus-proved `call_is_offered`
         // (#79): offered exactly when `call_payment` returned an
         // amount, the model's `streetBet[p] < currentBet` guard
-        // in `Call(p)` (`spec/HoldemBetting.tla`).
+        // in `Call(p)` (`spec/HoldemBetting.tla`). The
+        // absent call-offer branch is likewise the
+        // Verus-proved `call_offer_absent_is_chosen`
+        // (#79): chosen exactly when `call_payment`
+        // returned no amount, and never otherwise, so
+        // listing no Call action keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the offered-call branch. The trailing
+        // `else` is reached only if the call amount is
+        // both present and absent, which
+        // `call_is_offered` excludes, so it is
+        // unreachable and likewise lists no Call action
+        // defensively.
         if dekki_ledger::call_is_offered(options.call_amount) {
             actions.push(Action::Call);
+        } else if dekki_ledger::call_offer_absent_is_chosen(options.call_amount) {
+            // No call amount: no Call action is listed.
+        } else {
+            // Unreachable: the offered-call branch above
+            // determines the call amount present here.
+            debug_assert!(false, "call-offer branch choice fell through");
         }
         // The offered fold is the Verus-proved
         // `fold_is_offered` (#79): offered exactly when

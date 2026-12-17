@@ -13054,3 +13054,56 @@ verus! {
         !check
     }
 }
+
+/// Whether the absent
+/// call-offer branch is
+/// chosen in the Hold'em
+/// module's legal-action
+/// listing: exactly when
+/// [`call_payment`] returned
+/// no amount
+/// (`call_amount is None`),
+/// so no Call action is
+/// listed. Only a present
+/// call amount lists the
+/// Call action instead.
+/// The Hold'em module
+/// calls this for its
+/// production call-offer
+/// decision inside
+/// `legal_actions`, so
+/// listing no Call action
+/// keys on the proved
+/// predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// offered-call branch,
+/// whose exact negation
+/// this predicate carries
+/// through. It complements
+/// [`call_is_offered`],
+/// the sibling over the
+/// same call-amount half,
+/// and follows
+/// [`check_offer_absent_is_chosen`],
+/// its sibling in the
+/// legal-action listing.
+#[cfg(not(dekki_verus))]
+pub fn call_offer_absent_is_chosen(call_amount: Option<u64>) -> bool {
+    call_amount.is_none()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent call-offer branch
+// being chosen to exactly no call amount — chosen when
+// `call_payment` returned no amount, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn call_offer_absent_is_chosen(call_amount: Option<u64>)
+        -> (result: bool)
+        ensures
+            result == (call_amount is None),
+    {
+        call_amount.is_none()
+    }
+}
