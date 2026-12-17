@@ -10075,3 +10075,47 @@ verus! {
         may_be_offered
     }
 }
+
+/// Whether the wager-range
+/// computation branch is
+/// chosen in the Hold'em
+/// module's legal options:
+/// exactly when a wager may
+/// be offered to the seat, so
+/// the offered range is
+/// computed from the street
+/// bet, stack, current bet,
+/// and last full raise. When
+/// no wager may be offered,
+/// the branch is never chosen
+/// and no range is offered
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// wager-range decision, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than the bare
+/// may-be-offered flag, whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn wager_range_is_chosen(may_be_offered: bool) -> bool {
+    may_be_offered
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the wager-range computation
+// branch being chosen to exactly a wager may be offered —
+// chosen when the may-be-offered half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_range_is_chosen(may_be_offered: bool)
+        -> (result: bool)
+        ensures
+            result == may_be_offered,
+    {
+        may_be_offered
+    }
+}

@@ -79,10 +79,11 @@ use dekki_ledger::{
     top_seat_update_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
     unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips, wager_ceiling_is_chosen,
     wager_is_admissible, wager_is_full, wager_is_offered, wager_may_be_offered, wager_range,
-    wager_refusal_is_chosen, wager_target_is_legal, winner_bad_seat_refusal_is_chosen,
-    winner_duplicate_refusal_is_chosen, winner_ineligible_refusal_is_chosen, winner_is_admissible,
-    winner_is_eligible, winner_refusal_is_chosen, winner_share, winnerless_pot_is_refused,
-    winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
+    wager_range_is_chosen, wager_refusal_is_chosen, wager_target_is_legal,
+    winner_bad_seat_refusal_is_chosen, winner_duplicate_refusal_is_chosen,
+    winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
+    winner_refusal_is_chosen, winner_share, winnerless_pot_is_refused, winnerless_pot_is_skipped,
+    wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -6316,4 +6317,19 @@ fn wager_ceiling_is_chosen_exactly_when_wager_may_be_offered() {
     // and one that may not never does.
     assert!(wager_ceiling_is_chosen(true));
     assert!(!wager_ceiling_is_chosen(false));
+}
+
+#[test]
+fn wager_range_is_chosen_exactly_when_wager_may_be_offered() {
+    // The Verus contract (#79) pins the
+    // wager-range computation branch
+    // being chosen to exactly a wager
+    // may be offered. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls in its legal
+    // options: a seat that may be offered
+    // a wager gets its range computed,
+    // and one that may not never does.
+    assert!(wager_range_is_chosen(true));
+    assert!(!wager_range_is_chosen(false));
 }
