@@ -1216,10 +1216,21 @@ impl Holdem {
         // (#79): chosen exactly when the hand is heads-up,
         // and never otherwise, so seating the button as
         // the small blind keys on the proved predicate
-        // rather than the bare heads-up flag.
-        if dekki_ledger::heads_up_blind_seats_is_chosen(dekki_ledger::is_heads_up(count_u64(
-            eligible.len(),
-        ))) {
+        // rather than the bare heads-up flag. The multiway
+        // blind-seats branch is likewise the Verus-proved
+        // `multiway_blind_seats_is_chosen` (#79): chosen
+        // exactly when the hand is not heads-up, and never
+        // otherwise, so seating the blinds clockwise from
+        // the button keys on the proved predicate rather
+        // than the bare `else` after the heads-up branch.
+        // In its `else if` the heads-up half is therefore
+        // always false — fixed by the heads-up branch above
+        // it — so no other combination reaches it; it is
+        // kept as the proved, named decision, and the
+        // trailing `else` is unreachable and seats the same
+        // clockwise blinds defensively.
+        let heads_up = dekki_ledger::is_heads_up(count_u64(eligible.len()));
+        if dekki_ledger::heads_up_blind_seats_is_chosen(heads_up) {
             // The big blind is the other eligible seat: distinct
             // from the button by the Verus-proved `seat_is_other`
             // (#79).
@@ -1229,7 +1240,17 @@ impl Holdem {
                 .find(|seat| dekki_ledger::seat_is_other(u64::from(seat.0), u64::from(button.0)))
                 .expect("button is eligible");
             (button, big)
+        } else if dekki_ledger::multiway_blind_seats_is_chosen(heads_up) {
+            let small = next_in(button, eligible, seat_count);
+            let big = next_in(small, eligible, seat_count);
+            (small, big)
         } else {
+            // Unreachable: the heads-up branch above fixes
+            // the heads-up half false here.
+            debug_assert!(
+                false,
+                "blind-seats branch choice fell through: heads_up={heads_up}"
+            );
             let small = next_in(button, eligible, seat_count);
             let big = next_in(small, eligible, seat_count);
             (small, big)

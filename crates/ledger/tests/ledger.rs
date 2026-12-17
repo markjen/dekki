@@ -60,10 +60,10 @@ use dekki_ledger::{
     live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
     live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
-    min_full_wager_target, multiway_first_actor_is_chosen, next_clockwise_seat,
-    next_last_full_raise, not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen,
-    odd_chip_distance, offered_all_in_total, open_run_is_flushed, opening_current_bet,
-    pot_holds_chips, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
+    min_full_wager_target, multiway_blind_seats_is_chosen, multiway_first_actor_is_chosen,
+    next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
+    not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total, open_run_is_flushed,
+    opening_current_bet, pot_holds_chips, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
     refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_record_is_chosen, river_aggressor_shows_first, river_showdown_is_chosen,
@@ -6561,4 +6561,20 @@ fn all_in_runout_is_chosen_exactly_when_betting_does_not_resume() {
     // never does.
     assert!(all_in_runout_is_chosen(false));
     assert!(!all_in_runout_is_chosen(true));
+}
+
+#[test]
+fn multiway_blind_seats_is_chosen_exactly_when_the_hand_is_not_heads_up() {
+    // The Verus contract (#79) pins the
+    // multiway blind-seats branch being
+    // chosen to exactly the hand not
+    // being heads-up. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls when seating
+    // the blinds: a multiway hand seats
+    // the blinds clockwise from the
+    // button, and a heads-up hand never
+    // does.
+    assert!(multiway_blind_seats_is_chosen(false));
+    assert!(!multiway_blind_seats_is_chosen(true));
 }
