@@ -26,8 +26,9 @@ use dekki_ledger::{
     blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
     blinds_are_valid, board_card_count, board_is_complete, board_refusal_absent_is_chosen,
     board_refusal_is_chosen, burn_card_count, button_deal_is_admissible, button_is_dealable,
-    button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered, call_payment,
-    call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
+    button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered,
+    call_offer_absent_is_chosen, call_payment, call_refusal_absent_is_chosen,
+    call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
@@ -7272,4 +7273,22 @@ fn check_offer_absent_is_chosen_exactly_when_the_check_is_not_free() {
     // check never does.
     assert!(check_offer_absent_is_chosen(false));
     assert!(!check_offer_absent_is_chosen(true));
+}
+
+#[test]
+fn call_offer_absent_is_chosen_exactly_when_there_is_no_call_amount() {
+    // The Verus contract (#79) pins the
+    // absent call-offer branch
+    // being chosen to exactly
+    // no call amount. These
+    // cases pin the same answer
+    // at the API the Hold'em
+    // module calls in
+    // `legal_actions`: no call
+    // amount lists no Call
+    // action, and a present
+    // call amount never does.
+    assert!(call_offer_absent_is_chosen(None));
+    assert!(!call_offer_absent_is_chosen(Some(1)));
+    assert!(!call_offer_absent_is_chosen(Some(50)));
 }
