@@ -10872,3 +10872,50 @@ verus! {
         !decomposed
     }
 }
+
+/// Whether the absent
+/// wager-range branch is
+/// chosen for the legal
+/// options: exactly when
+/// no wager may be
+/// offered, so no wager
+/// range is offered. When
+/// a wager may be offered,
+/// the branch is never
+/// chosen and the offered
+/// range is computed
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// legal-options decision,
+/// so the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare `else` after
+/// the wager-range branch,
+/// whose negation this
+/// predicate carries
+/// through. It complements
+/// [`wager_range_is_chosen`],
+/// the sibling over the
+/// same may-be-offered
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn wager_range_absent_is_chosen(may_be_offered: bool) -> bool {
+    !may_be_offered
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent wager-range branch
+// being chosen to exactly no wager may be offered — chosen
+// when the may-be-offered half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_range_absent_is_chosen(may_be_offered: bool)
+        -> (result: bool)
+        ensures
+            result == !may_be_offered,
+    {
+        !may_be_offered
+    }
+}
