@@ -2079,8 +2079,17 @@ impl Holdem {
             // of advancing: the Verus-proved
             // `street_is_river` (#79), the same
             // river-street predicate `apply_wager` keys
-            // the river-aggressor recording on.
-            if dekki_ledger::street_is_river(state.street == Street::River) {
+            // the river-aggressor recording on. The
+            // river-close showdown branch itself is
+            // likewise the Verus-proved
+            // `river_showdown_is_chosen` (#79): chosen
+            // exactly when the closing street is the
+            // river, and never otherwise, so going to
+            // showdown keys on the proved predicate
+            // rather than the bare street-is-river flag.
+            if dekki_ledger::river_showdown_is_chosen(dekki_ledger::street_is_river(
+                state.street == Street::River,
+            )) {
                 self.showdown(state, cards, events)?;
                 return Ok(());
             }
