@@ -16,16 +16,16 @@ use std::collections::BTreeMap;
 
 use dekki_ledger::{
     AdjustKind, Entry, Ledger, LedgerError as E, Limits, Reason, RequestId,
-    absent_turn_runout_is_chosen, action_is_admissible, add_credit_amount, aggressor_consistent,
-    aggressors_are_consistent, all_in_call_is_admissible, all_in_call_is_chosen,
-    all_in_is_admissible, all_in_is_call, all_in_is_offered, all_in_refusal_absent_is_chosen,
-    all_in_refusal_is_chosen, all_in_runout_is_chosen, all_in_wager_is_chosen,
-    automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
-    automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank, betting_is_live,
-    betting_resumes, betting_resumption_is_chosen, betting_turn_is_live, blind_payment,
-    blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
-    board_card_count, board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen,
-    burn_card_count, button_deal_is_admissible, button_is_dealable,
+    absent_turn_runout_absent_is_chosen, absent_turn_runout_is_chosen, action_is_admissible,
+    add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_call_is_admissible,
+    all_in_call_is_chosen, all_in_is_admissible, all_in_is_call, all_in_is_offered,
+    all_in_refusal_absent_is_chosen, all_in_refusal_is_chosen, all_in_runout_is_chosen,
+    all_in_wager_is_chosen, automatic_action_is_available, automatic_action_is_unavailable,
+    automatic_check_is_chosen, automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank,
+    betting_is_live, betting_resumes, betting_resumption_is_chosen, betting_turn_is_live,
+    blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
+    blinds_are_valid, board_card_count, board_is_complete, board_refusal_absent_is_chosen,
+    board_refusal_is_chosen, burn_card_count, button_deal_is_admissible, button_is_dealable,
     button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered, call_payment,
     call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
@@ -7180,4 +7180,21 @@ fn listed_eligible_seat_return_absent_is_chosen_exactly_when_the_seat_is_not_lis
     // does.
     assert!(listed_eligible_seat_return_absent_is_chosen(false));
     assert!(!listed_eligible_seat_return_absent_is_chosen(true));
+}
+
+#[test]
+fn absent_turn_runout_absent_is_chosen_exactly_when_the_turn_is_not_absent() {
+    // The Verus contract (#79) pins the
+    // absent absent-turn-runout
+    // branch being chosen to
+    // exactly a turn that is not
+    // absent. These cases pin
+    // the same answer at the
+    // API the Hold'em module
+    // calls at the deal: a seat
+    // holding the turn proceeds
+    // to betting, and an absent
+    // turn never does.
+    assert!(absent_turn_runout_absent_is_chosen(false));
+    assert!(!absent_turn_runout_absent_is_chosen(true));
 }
