@@ -35,7 +35,8 @@ use dekki_ledger::{
     contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, current_pots_decomposition_is_chosen, dead_button_refusal_is_chosen,
+    current_bet_consistent, current_pots_decomposition_is_chosen,
+    current_pots_empty_fallback_is_chosen, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
@@ -6577,4 +6578,19 @@ fn multiway_blind_seats_is_chosen_exactly_when_the_hand_is_not_heads_up() {
     // does.
     assert!(multiway_blind_seats_is_chosen(false));
     assert!(!multiway_blind_seats_is_chosen(true));
+}
+
+#[test]
+fn current_pots_empty_fallback_is_chosen_exactly_when_the_decomposition_fails() {
+    // The Verus contract (#79) pins the
+    // empty-fallback branch being chosen
+    // to exactly the contributions not
+    // having decomposed. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls for the
+    // current pots: a failed
+    // decomposition returns no pots, and
+    // a successful one never does.
+    assert!(current_pots_empty_fallback_is_chosen(false));
+    assert!(!current_pots_empty_fallback_is_chosen(true));
 }

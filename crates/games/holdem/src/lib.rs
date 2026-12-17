@@ -1893,18 +1893,42 @@ impl Holdem {
         // otherwise, so returning the decomposed
         // pots keys on the proved predicate
         // rather than the bare success of the
-        // decomposition.
+        // decomposition. The empty-fallback branch
+        // is likewise the Verus-proved
+        // `current_pots_empty_fallback_is_chosen`
+        // (#79): chosen exactly when the
+        // contributions did not decompose, and
+        // never otherwise, so returning no pots
+        // keys on the proved predicate rather
+        // than the bare `else` after the
+        // decomposition branch. In its `else if`
+        // the decomposed half is therefore always
+        // false — fixed by the decomposition
+        // branch above it — so no other
+        // combination reaches it; it is kept as
+        // the proved, named decision, and the
+        // trailing `else` is unreachable and
+        // returns no pots defensively.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
-        if dekki_ledger::current_pots_decomposition_is_chosen(decomposed.is_ok()) {
+        let decomposed_ok = decomposed.is_ok();
+        if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
             let mut pots =
                 decomposed.expect("decomposition chosen exactly when decomposition succeeded");
             for pot in &mut pots {
                 pot.winners.clear();
             }
             pots
-        } else {
+        } else if dekki_ledger::current_pots_empty_fallback_is_chosen(decomposed_ok) {
             // Unreachable: the engine only passes in-range seats and
             // contributions bounded by the deal-time stack check.
+            Vec::new()
+        } else {
+            // Unreachable: the decomposition branch above fixes
+            // the decomposed half false here.
+            debug_assert!(
+                false,
+                "current-pots branch choice fell through: decomposed={decomposed_ok}"
+            );
             Vec::new()
         }
     }
