@@ -405,7 +405,9 @@
 //! river-aggressor-record-is-chosen predicate
 //! [`river_aggressor_record_is_chosen`], and the
 //! excess-virtual-return-is-chosen predicate
-//! [`excess_virtual_return_is_chosen`] (#79).
+//! [`excess_virtual_return_is_chosen`], and the
+//! current-pots-decomposition-is-chosen predicate
+//! [`current_pots_decomposition_is_chosen`] (#79).
 
 mod verified;
 
@@ -428,7 +430,7 @@ pub use verified::pots::{
     contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, dead_button_refusal_is_chosen,
+    current_bet_consistent, current_pots_decomposition_is_chosen, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,

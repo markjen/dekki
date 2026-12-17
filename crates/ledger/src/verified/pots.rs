@@ -10358,3 +10358,53 @@ verus! {
         admissible
     }
 }
+
+/// Whether the
+/// decomposition branch
+/// is chosen in the
+/// Hold'em module's
+/// mid-hand pot view:
+/// exactly when the
+/// contributions
+/// decomposed, so the
+/// decomposed pots are
+/// returned with their
+/// winners cleared.
+/// When the
+/// decomposition
+/// refused, the branch
+/// is never chosen and
+/// the view stays empty.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// decomposition
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare success of
+/// the decomposition,
+/// whose acceptance this
+/// predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn current_pots_decomposition_is_chosen(decomposed: bool) -> bool {
+    decomposed
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the decomposition branch
+// being chosen to exactly the decomposition succeeding —
+// chosen when the decomposition half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn current_pots_decomposition_is_chosen(decomposed: bool)
+        -> (result: bool)
+        ensures
+            result == decomposed,
+    {
+        decomposed
+    }
+}

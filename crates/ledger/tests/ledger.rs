@@ -34,7 +34,7 @@ use dekki_ledger::{
     contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
-    current_bet_consistent, dead_button_refusal_is_chosen,
+    current_bet_consistent, current_pots_decomposition_is_chosen, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
     decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
@@ -6412,4 +6412,21 @@ fn excess_virtual_return_is_chosen_exactly_when_the_return_is_admissible() {
     // inadmissible one never does.
     assert!(excess_virtual_return_is_chosen(true));
     assert!(!excess_virtual_return_is_chosen(false));
+}
+
+#[test]
+fn current_pots_decomposition_is_chosen_exactly_when_the_decomposition_succeeds() {
+    // The Verus contract (#79) pins the
+    // decomposition branch being
+    // chosen to exactly the
+    // decomposition succeeding. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls in its mid-hand pot view:
+    // a successful decomposition
+    // returns the pots with their
+    // winners cleared, and a refused
+    // one never does.
+    assert!(current_pots_decomposition_is_chosen(true));
+    assert!(!current_pots_decomposition_is_chosen(false));
 }
