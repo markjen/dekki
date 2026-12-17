@@ -2052,7 +2052,16 @@ impl Holdem {
             // `is_fold_win` (#79): the model's `isFoldWin ==
             // Cardinality(Contenders(folded)) = 1` in
             // `CloseStreet` (`spec/HoldemBetting.tla`).
-            if dekki_ledger::is_fold_win(count_u64(state.contenders().len())) {
+            // The fold-win settlement branch itself is
+            // likewise the Verus-proved
+            // `fold_win_is_chosen` (#79): chosen exactly
+            // when it is a fold win, and never otherwise,
+            // so settling the sole contender keys on the
+            // proved predicate rather than the bare
+            // is-fold-win flag.
+            if dekki_ledger::fold_win_is_chosen(dekki_ledger::is_fold_win(count_u64(
+                state.contenders().len(),
+            ))) {
                 self.fold_win(state, events)?;
                 return Ok(());
             }

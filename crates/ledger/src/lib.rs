@@ -395,7 +395,9 @@
 //! wager-ceiling-is-chosen predicate
 //! [`wager_ceiling_is_chosen`], and the
 //! wager-range-is-chosen predicate
-//! [`wager_range_is_chosen`] (#79).
+//! [`wager_range_is_chosen`], and the
+//! fold-win-is-chosen predicate
+//! [`fold_win_is_chosen`] (#79).
 
 mod verified;
 
@@ -426,7 +428,7 @@ pub use verified::pots::{
     eligible_for_layer, eligible_seats_are_valid, empty_credit_is_chosen,
     empty_decompose_is_chosen, empty_showdown_is_chosen, excess_return_is_admissible,
     excess_return_is_chosen, extend_layer_amount, final_run_flush_is_chosen,
-    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
+    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen, fold_win_is_chosen,
     fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
     hand_muck_is_chosen, hand_must_reveal, hand_reveal_is_chosen, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,

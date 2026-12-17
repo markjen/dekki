@@ -10119,3 +10119,47 @@ verus! {
         may_be_offered
     }
 }
+
+/// Whether the fold-win
+/// settlement branch is
+/// chosen in the Hold'em
+/// module's street close:
+/// exactly when the street
+/// close is a fold win (one
+/// contender left), so the
+/// sole contender is settled
+/// the whole pot. When more
+/// than one contender
+/// remains, the branch is
+/// never chosen and the
+/// street resets or goes to
+/// showdown exactly as
+/// before. The Hold'em
+/// module calls this for its
+/// production fold-win
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare is-fold-win
+/// flag, whose acceptance
+/// this predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn fold_win_is_chosen(is_fold_win: bool) -> bool {
+    is_fold_win
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the fold-win settlement
+// branch being chosen to exactly a fold win — chosen
+// when the is-fold-win half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_win_is_chosen(is_fold_win: bool)
+        -> (result: bool)
+        ensures
+            result == is_fold_win,
+    {
+        is_fold_win
+    }
+}
