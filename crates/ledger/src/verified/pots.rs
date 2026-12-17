@@ -10457,3 +10457,52 @@ verus! {
         is_heads_up
     }
 }
+
+/// Whether the heads-up
+/// blind-seats branch is
+/// chosen at the Hold'em
+/// deal: exactly when the
+/// hand is heads-up, so
+/// the button posts the
+/// small blind and the
+/// other eligible seat
+/// posts the big blind.
+/// When the hand is not
+/// heads-up, the branch
+/// is never chosen and
+/// the blinds go to the
+/// next two eligible
+/// seats clockwise from
+/// the button. The
+/// Hold'em module calls
+/// this for its
+/// production blind-seat
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare heads-up
+/// flag, whose
+/// acceptance this
+/// predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn heads_up_blind_seats_is_chosen(is_heads_up: bool) -> bool {
+    is_heads_up
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the heads-up blind-seats
+// branch being chosen to exactly the hand being heads-up —
+// chosen when the heads-up half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn heads_up_blind_seats_is_chosen(is_heads_up: bool)
+        -> (result: bool)
+        ensures
+            result == is_heads_up,
+    {
+        is_heads_up
+    }
+}

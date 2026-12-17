@@ -46,9 +46,9 @@ use dekki_ledger::{
     fold_refusal_is_chosen, fold_win_is_chosen, fold_win_pot_after_contribution,
     hand_complete_refusal_is_chosen, hand_is_complete, hand_muck_is_chosen, hand_must_reveal,
     hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, heads_up_first_actor_is_chosen,
-    hole_card_count, hole_card_evaluation_is_chosen, hole_hand_is_complete,
-    hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
+    has_ranked_contender, has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
+    heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_is_chosen,
+    hole_hand_is_complete, hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
     invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
     is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_is_chosen, layer_amount, layer_is_refunded,
@@ -6446,4 +6446,20 @@ fn heads_up_first_actor_is_chosen_exactly_when_the_hand_is_heads_up() {
     // does.
     assert!(heads_up_first_actor_is_chosen(true));
     assert!(!heads_up_first_actor_is_chosen(false));
+}
+
+#[test]
+fn heads_up_blind_seats_is_chosen_exactly_when_the_hand_is_heads_up() {
+    // The Verus contract (#79) pins the
+    // heads-up blind-seats branch
+    // being chosen to exactly the
+    // hand being heads-up. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls at the deal: a heads-up
+    // hand seats the button as the
+    // small blind; a hand that is
+    // not heads-up never does.
+    assert!(heads_up_blind_seats_is_chosen(true));
+    assert!(!heads_up_blind_seats_is_chosen(false));
 }
