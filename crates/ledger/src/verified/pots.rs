@@ -10825,3 +10825,50 @@ verus! {
         !is_heads_up
     }
 }
+
+/// Whether the empty
+/// fallback branch is
+/// chosen for the current
+/// pots: exactly when the
+/// contributions did not
+/// decompose, so no pots
+/// are returned. When the
+/// contributions did
+/// decompose, the branch
+/// is never chosen and the
+/// decomposed pots are
+/// returned instead. The
+/// Hold'em module calls
+/// this for its production
+/// current-pots decision,
+/// so the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare `else` after
+/// the decomposition
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`current_pots_decomposition_is_chosen`],
+/// the sibling over the
+/// same decomposed half.
+#[cfg(not(dekki_verus))]
+pub const fn current_pots_empty_fallback_is_chosen(decomposed: bool) -> bool {
+    !decomposed
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the empty-fallback branch
+// being chosen to exactly the contributions not having
+// decomposed — chosen when the decomposed half fails, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn current_pots_empty_fallback_is_chosen(decomposed: bool)
+        -> (result: bool)
+        ensures
+            result == !decomposed,
+    {
+        !decomposed
+    }
+}
