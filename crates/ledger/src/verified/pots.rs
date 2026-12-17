@@ -10774,3 +10774,54 @@ verus! {
         !resumes
     }
 }
+
+/// Whether the multiway
+/// blind-seats branch is
+/// chosen at the Hold'em
+/// deal: exactly when the
+/// hand is not heads-up,
+/// so the small blind is
+/// the first eligible seat
+/// clockwise from the
+/// button and the big blind
+/// the next eligible seat
+/// clockwise after it. When
+/// the hand is heads-up,
+/// the branch is never
+/// chosen and the button
+/// posts the small blind
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// blind-seat decision, so
+/// the decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare `else` after
+/// the heads-up
+/// blind-seats branch,
+/// whose negation this
+/// predicate carries
+/// through. It complements
+/// [`heads_up_blind_seats_is_chosen`],
+/// the sibling over the
+/// same heads-up half.
+#[cfg(not(dekki_verus))]
+pub const fn multiway_blind_seats_is_chosen(is_heads_up: bool) -> bool {
+    !is_heads_up
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the multiway blind-seats branch
+// being chosen to exactly the hand not being heads-up —
+// chosen when the heads-up half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn multiway_blind_seats_is_chosen(is_heads_up: bool)
+        -> (result: bool)
+        ensures
+            result == !is_heads_up,
+    {
+        !is_heads_up
+    }
+}
