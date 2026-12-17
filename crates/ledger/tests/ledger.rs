@@ -77,10 +77,10 @@ use dekki_ledger::{
     seat_is_contender, seat_is_contributor, seat_is_duplicate, seat_is_eligible, seat_is_folded,
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
-    seat_owes_chips, segment_merges_into_run, segment_starts_new_run_is_chosen,
-    show_order_is_complete, show_order_scan_is_chosen, show_seat_drop_is_chosen,
-    showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
-    showdown_is_all_in, showdown_reveal_is_consistent,
+    seat_owes_chips, segment_merges_into_run, segment_starts_new_run_absent_is_chosen,
+    segment_starts_new_run_is_chosen, show_order_is_complete, show_order_scan_is_chosen,
+    show_seat_drop_is_chosen, showdown_complete_contender_reveal_is_consistent,
+    showdown_contender_reveal_is_consistent, showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
@@ -6740,4 +6740,20 @@ fn final_run_flush_absent_is_chosen_exactly_when_no_run_open() {
     // never does.
     assert!(final_run_flush_absent_is_chosen(false));
     assert!(!final_run_flush_absent_is_chosen(true));
+}
+
+#[test]
+fn segment_starts_new_run_absent_is_chosen_exactly_when_merging() {
+    // The Verus contract (#79) pins the
+    // absent new-run branch being
+    // chosen to exactly the segment
+    // merging into the open run.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls in `decompose`: a merging
+    // segment leaves the run open with
+    // no flush or reset, and a
+    // non-merging segment never does.
+    assert!(segment_starts_new_run_absent_is_chosen(true));
+    assert!(!segment_starts_new_run_absent_is_chosen(false));
 }
