@@ -11873,3 +11873,55 @@ verus! {
         winner_admissible
     }
 }
+
+/// Whether the absent
+/// refund-pot-refusal
+/// branch is chosen in
+/// the Hold'em module's
+/// `credits`: exactly
+/// when the refund pot is
+/// admissible (valid
+/// payee seat and no
+/// winners named), so it
+/// proceeds to be
+/// credited to the refund
+/// seat. Only an
+/// inadmissible refund
+/// pot is refused
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// proceed-to-crediting
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this predicate
+/// carries through. It
+/// complements
+/// [`refund_pot_refusal_is_chosen`],
+/// the sibling over the
+/// same admissible half.
+#[cfg(not(dekki_verus))]
+pub const fn refund_pot_refusal_absent_is_chosen(refund_pot_admissible: bool) -> bool {
+    refund_pot_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent refund-pot-refusal
+// branch being chosen to exactly an admissible refund
+// pot — chosen when the admissible half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_pot_refusal_absent_is_chosen(refund_pot_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == refund_pot_admissible,
+    {
+        refund_pot_admissible
+    }
+}

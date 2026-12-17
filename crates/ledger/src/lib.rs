@@ -468,7 +468,7 @@ pub use verified::pots::{
     open_run_flush_absent_is_chosen, open_run_is_flushed, opening_current_bet, pot_holds_chips,
     ranked_seat_reveal_absent_is_chosen, ranked_seat_reveal_is_chosen,
     refund_credit_absent_is_chosen, refund_credit_is_chosen, refund_pot_bad_seat_refusal_is_chosen,
-    refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    refund_pot_is_admissible, refund_pot_refusal_absent_is_chosen, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_record_absent_is_chosen, river_aggressor_record_is_chosen,
     river_aggressor_shows_first, river_showdown_is_chosen, same_contributor_membership,
