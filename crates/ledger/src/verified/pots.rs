@@ -11763,3 +11763,62 @@ verus! {
         !single_contributor && has_eligible
     }
 }
+
+/// Whether the absent
+/// winnerless-pot branch
+/// is chosen in the
+/// Hold'em module's
+/// `credits`: exactly
+/// when the pot names
+/// at least one winner,
+/// so it proceeds to
+/// winner validation and
+/// splitting. Only a pot
+/// naming no winner is
+/// refused (holding
+/// chips) or skipped
+/// (holding none)
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// proceed-to-validation
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the winnerless
+/// branches, whose
+/// combined negation
+/// this predicate carries
+/// through: the
+/// holds-chips half is
+/// gated on naming no
+/// winner there, so it
+/// cannot change this
+/// branch. It complements
+/// [`winnerless_pot_is_refused`]
+/// and
+/// [`winnerless_pot_is_skipped`],
+/// the siblings over the
+/// same has-winners half.
+#[cfg(not(dekki_verus))]
+pub const fn winnerless_pot_absent_is_chosen(has_winners: bool) -> bool {
+    has_winners
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent winnerless-pot
+// branch being chosen to exactly a pot naming at least
+// one winner — chosen when the has-winners half holds,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winnerless_pot_absent_is_chosen(has_winners: bool)
+        -> (result: bool)
+        ensures
+            result == has_winners,
+    {
+        has_winners
+    }
+}
