@@ -1689,13 +1689,21 @@ impl Holdem {
         // distinctness from the seat itself decided by the
         // Verus-proved `seat_is_other` (#79), the model's
         // `q # p`.
-        let wager = if dekki_ledger::wager_may_be_offered(
+        let may_be_offered = dekki_ledger::wager_may_be_offered(
             state.may_raise(seat),
             state
                 .can_act()
                 .iter()
                 .any(|&other| dekki_ledger::seat_is_other(u64::from(other.0), u64::from(seat.0))),
-        ) {
+        );
+        // The wager-range computation decision
+        // itself is likewise the Verus-proved
+        // `wager_range_is_chosen` (#79): chosen
+        // exactly when a wager may be offered, and
+        // never otherwise, so computing the offered
+        // range keys on the proved predicate rather
+        // than the bare may-be-offered flag.
+        let wager = if dekki_ledger::wager_range_is_chosen(may_be_offered) {
             dekki_ledger::wager_range(street_bet, stack, state.current_bet, state.last_full_raise)
         } else {
             None
