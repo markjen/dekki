@@ -53,10 +53,10 @@ use dekki_ledger::{
     hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
     has_ranked_contender, has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
     heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_absent_is_chosen,
-    hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_is_chosen,
-    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
-    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_absent_is_chosen,
+    hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
+    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
     layer_amount, layer_is_refunded, layer_refund_absent_is_chosen, legal_options_are_admissible,
     legal_options_are_blocked, listed_eligible_seat_return_is_chosen, live_action_is_admissible,
@@ -7005,4 +7005,20 @@ fn board_refusal_absent_is_chosen_exactly_when_board_complete() {
     // incomplete board never does.
     assert!(board_refusal_absent_is_chosen(true));
     assert!(!board_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn hole_hand_refusal_absent_is_chosen_exactly_when_hole_hand_complete() {
+    // The Verus contract (#79) pins the
+    // absent hole-hand-refusal branch
+    // being chosen to exactly a complete
+    // hole hand. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls in
+    // `showdown`: such a hand proceeds
+    // to conversion and collection for
+    // evaluation, and an incomplete
+    // hole hand never does.
+    assert!(hole_hand_refusal_absent_is_chosen(true));
+    assert!(!hole_hand_refusal_absent_is_chosen(false));
 }

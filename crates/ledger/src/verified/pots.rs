@@ -12198,3 +12198,63 @@ verus! {
         board_complete
     }
 }
+
+/// Whether the absent
+/// hole-hand-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `showdown`: exactly
+/// when a contender's
+/// hole hand is complete
+/// ([`hole_hand_is_complete`]
+/// holds — exactly two
+/// hole cards), so the
+/// showdown proceeds to
+/// convert that hand and
+/// collect it for
+/// evaluation. Only an
+/// incomplete hole hand is
+/// refused instead. The
+/// Hold'em module calls
+/// this for its
+/// production
+/// proceed-to-conversion
+/// decision inside the
+/// per-contender loop, so
+/// the decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`hole_hand_refusal_is_chosen`],
+/// the sibling over the
+/// same hole-hand-complete
+/// half, and follows
+/// [`board_refusal_absent_is_chosen`],
+/// its sibling at the head
+/// of `showdown`.
+#[cfg(not(dekki_verus))]
+pub const fn hole_hand_refusal_absent_is_chosen(hole_hand_complete: bool) -> bool {
+    hole_hand_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent hole-hand-refusal
+// branch being chosen to exactly a complete hole hand
+// — chosen when the hole-hand-complete half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hole_hand_refusal_absent_is_chosen(hole_hand_complete: bool)
+        -> (result: bool)
+        ensures
+            result == hole_hand_complete,
+    {
+        hole_hand_complete
+    }
+}
