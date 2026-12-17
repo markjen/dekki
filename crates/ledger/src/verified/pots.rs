@@ -11500,3 +11500,60 @@ verus! {
         button_seated
     }
 }
+
+/// Whether the absent
+/// decompose-entry refusal
+/// branch is chosen in the
+/// Hold'em module's
+/// `decompose`: exactly
+/// when the entry is
+/// admissible
+/// ([`decompose_entry_is_admissible`]
+/// holds — the seat is
+/// seated and not a
+/// duplicate), so no
+/// refusal is raised and
+/// the entry is recorded.
+/// Only an inadmissible
+/// entry takes the
+/// `BadSeat` or
+/// `DuplicateSeat` refusal
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// no-refusal decision at
+/// all three entry gates
+/// (contribution, folded,
+/// and rank), so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the
+/// decompose-entry refusal
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`decompose_entry_refusal_is_chosen`],
+/// the sibling over the
+/// same admissible half.
+#[cfg(not(dekki_verus))]
+pub const fn decompose_entry_refusal_absent_is_chosen(entry_admissible: bool) -> bool {
+    entry_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent decompose-entry
+// refusal branch being chosen to exactly an admissible
+// entry — chosen when the admissible half holds, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn decompose_entry_refusal_absent_is_chosen(entry_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == entry_admissible,
+    {
+        entry_admissible
+    }
+}
