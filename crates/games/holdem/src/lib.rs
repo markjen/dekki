@@ -1789,6 +1789,23 @@ impl Holdem {
         // `live_legal_options_refusal_is_chosen`
         // (#79): chosen exactly when the live
         // legal-options listing is not admissible.
+        // The absent
+        // live-legal-options-refusal branch is
+        // likewise the Verus-proved
+        // `live_legal_options_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the live
+        // legal-options listing is admissible, and
+        // never otherwise, so listing the seat's
+        // exact options below keys on the proved
+        // predicate rather than the bare
+        // fallthrough after the refusal branch. In
+        // its `else if` the admissible half is
+        // therefore always true — determined by
+        // the refusal branch above it — so no
+        // other combination reaches it; it is kept
+        // as the proved, named decision, and the
+        // trailing `else` is unreachable and
+        // likewise proceeds defensively.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -1797,13 +1814,26 @@ impl Holdem {
         );
         let options_admissible =
             dekki_ledger::legal_options_are_admissible(seated, hand_complete, holds_turn);
-        if dekki_ledger::live_legal_options_refusal_is_chosen(
-            dekki_ledger::live_legal_options_are_admissible(
-                options_admissible,
-                options_admissible && state.is_live_turn(seat),
-            ),
-        ) {
+        let live_legal_options_admissible = dekki_ledger::live_legal_options_are_admissible(
+            options_admissible,
+            options_admissible && state.is_live_turn(seat),
+        );
+        if dekki_ledger::live_legal_options_refusal_is_chosen(live_legal_options_admissible) {
             return LegalOptions::default();
+        } else if dekki_ledger::live_legal_options_refusal_absent_is_chosen(
+            live_legal_options_admissible,
+        ) {
+            // Admissible live legal-options
+            // listing: computing the seat's
+            // exact options proceeds below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the admissible half true
+            // here.
+            debug_assert!(
+                false,
+                "live legal options refusal branch choice fell through"
+            );
         }
         let i = State::idx(seat);
         let street_bet = state.street_bet[i];
