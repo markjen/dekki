@@ -12366,6 +12366,107 @@ impl BigTwoRun {
         Some(self.has_mixed_seats_without_distinct_repeated_cards_left_for_hand(hand))
     }
 
+    /// Whether some seat did not hold a distinct number
+    /// of cards left that was held by exactly one seat
+    /// and some seat did not hold a distinct number of
+    /// cards left that was held by at least two seats
+    /// when 1-based recorded hand `hand` ended: whether
+    /// both
+    /// [`Self::seats_without_distinct_unique_cards_left_for_hand`]
+    /// and
+    /// [`Self::seats_without_distinct_repeated_cards_left_for_hand`]
+    /// are positive, so it is likewise that answer over
+    /// [`Self::cards_left_by_position_for_hand`], true
+    /// exactly when
+    /// [`Self::has_mixed_seats_with_distinct_cards_left_for_hand`],
+    /// [`Self::has_mixed_distinct_cards_left_for_hand`]
+    /// and [`Self::has_mixed_cards_left_for_hand`] are
+    /// true, and exactly when neither
+    /// [`Self::all_seats_with_distinct_unique_cards_left_for_hand`]
+    /// nor
+    /// [`Self::all_seats_with_distinct_repeated_cards_left_for_hand`]
+    /// is, since the seats without a distinct unique
+    /// count are exactly the seats with a distinct
+    /// repeated one and vice versa. A genuine hand
+    /// always reports true under the standard ending,
+    /// where the seats that went out tie on the
+    /// winner's 0 while only the last seat still holds
+    /// cards; under stop-on-first-out it reports true
+    /// exactly when any of the three seats still
+    /// holding cards tie, and false when they all hold
+    /// different counts. The fields are public, so
+    /// answering from `results[hand - 1]`'s
+    /// `cards_left` unchecked panics for hand 0 or a
+    /// hand past the recorded ones, and labels an
+    /// answer from a hand-built or restored run no
+    /// sequence of dealt hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a
+    /// recorded result not genuine under either ending,
+    /// or whose recorded results disagree with the hands
+    /// it folded reports no answer for any hand, and a
+    /// `hand` outside the recorded range likewise has
+    /// no answer.
+    #[must_use]
+    pub fn has_mixed_seats_without_distinct_cards_left_for_hand(&self, hand: u32) -> Option<bool> {
+        Some(
+            self.seats_without_distinct_unique_cards_left_for_hand(hand)? > 0
+                && self.seats_without_distinct_repeated_cards_left_for_hand(hand)? > 0,
+        )
+    }
+
+    /// Whether some seat did not hold a distinct number
+    /// of cards left that was held by exactly one seat
+    /// and some seat did not hold a distinct number of
+    /// cards left that was held by at least two seats
+    /// when 1-based recorded hand `hand` ended, strictly
+    /// validated: the outer `Option` says whether this
+    /// run's history can be trusted at all, and the
+    /// inner one is exactly
+    /// [`Self::has_mixed_seats_without_distinct_cards_left_for_hand`].
+    /// That helper reports `None` both for a `hand`
+    /// outside the recorded range of a genuine run —
+    /// hand 1 of a fresh run included — and for a run
+    /// whose numbering disagrees with its results, that
+    /// carries a recorded result not genuine under
+    /// either ending, or whose recorded results disagree
+    /// with the hands it folded, so a caller rendering
+    /// or persisting a hand's answer cannot tell "no
+    /// such hand yet" from "this history cannot be
+    /// trusted". Like
+    /// [`Self::validated_has_mixed_seats_without_distinct_repeated_cards_left_for_hand`],
+    /// this reports no answer at all (outer `None`) for
+    /// such a disowned run; a genuine run reports
+    /// `Some(Some(mixed))` for a recorded hand, genuine
+    /// under either ending, and `Some(None)` for a
+    /// `hand` outside the recorded range. The answer is
+    /// true exactly when both
+    /// [`Self::validated_seats_without_distinct_unique_cards_left_for_hand`]
+    /// and
+    /// [`Self::validated_seats_without_distinct_repeated_cards_left_for_hand`]
+    /// are positive, exactly when
+    /// [`Self::validated_has_mixed_seats_with_distinct_cards_left_for_hand`],
+    /// [`Self::validated_has_mixed_distinct_cards_left_for_hand`]
+    /// and [`Self::validated_has_mixed_cards_left_for_hand`]
+    /// are true, and exactly when neither
+    /// [`Self::validated_all_seats_with_distinct_unique_cards_left_for_hand`]
+    /// nor
+    /// [`Self::validated_all_seats_with_distinct_repeated_cards_left_for_hand`]
+    /// is, the mixed-seats-without-distinct boolean
+    /// companion to the by-seat and by-position arrays
+    /// alongside
+    /// [`Self::validated_has_mixed_seats_without_distinct_unique_cards_left_for_hand`]
+    /// and
+    /// [`Self::validated_has_mixed_seats_without_distinct_repeated_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_has_mixed_seats_without_distinct_cards_left_for_hand(
+        &self,
+        hand: u32,
+    ) -> Option<Option<bool>> {
+        self.completed_hands()?;
+        Some(self.has_mixed_seats_without_distinct_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -42687,6 +42788,169 @@ mod tests {
                         .validated_has_mixed_seats_without_distinct_repeated_cards_left_for_hand(
                             hand
                         ),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_has_mixed_seats_without_distinct_cards_left_for_hand_names_genuine_answers_and_refuses_the_rest()
+     {
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let pair = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 5, 3],
+        };
+        let all_unique = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let triple = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [5, 0, 5, 5],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(
+                BigTwoRun::new().has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                None
+            );
+            assert_eq!(
+                BigTwoRun::new()
+                    .validated_has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(vec![standard.clone(), pair, all_unique, triple], 5);
+        // Seats without a distinct unique count and
+        // without a distinct repeated count:
+        // standard (3, 1), pair (2, 2), all-unique
+        // (0, SEATS), and triple (3, 1); the answer is
+        // whether both are positive, so only the
+        // all-unique hand is false.
+        for (hand, without_unique, without_repeated) in
+            [(1u32, 3u8, 1u8), (2, 2, 2), (3, 0, SEATS), (4, 3, 1)]
+        {
+            let answer = without_unique > 0 && without_repeated > 0;
+            assert_eq!(
+                mixed.validated_seats_without_distinct_unique_cards_left_for_hand(hand),
+                Some(Some(without_unique)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_seats_without_distinct_repeated_cards_left_for_hand(hand),
+                Some(Some(without_repeated)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_seats_with_distinct_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_distinct_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_with_distinct_unique_cards_left_for_hand(hand),
+                Some(Some(!answer && without_unique == 0)),
+                "hand {hand}"
+            );
+            for counts in [
+                mixed
+                    .validated_cards_left_by_seat_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+                mixed
+                    .validated_cards_left_by_position_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+            ] {
+                let unique = counts
+                    .iter()
+                    .filter(|count| counts.iter().filter(|other| **other == **count).count() == 1)
+                    .count();
+                assert_eq!(unique > 0 && unique < counts.len(), answer, "hand {hand}");
+            }
+            assert_eq!(
+                mixed.has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                Some(answer),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                Some(mixed.has_mixed_seats_without_distinct_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 5, u32::MAX] {
+            assert_eq!(
+                mixed.has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(
+                    with_bogus.has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                    None
+                );
+                assert_eq!(
+                    with_bogus.validated_has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 3, 4, 6, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2, 3, 4] {
+                assert_eq!(
+                    inconsistent.has_mixed_seats_without_distinct_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+                assert_eq!(
+                    inconsistent
+                        .validated_has_mixed_seats_without_distinct_cards_left_for_hand(hand),
                     None,
                     "hand {hand} of run numbered {hand_number}"
                 );
