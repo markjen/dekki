@@ -2043,7 +2043,21 @@ impl Holdem {
         // admissible, and never otherwise, so
         // virtually returning the excess keys on
         // the proved predicate rather than the
-        // bare excess-return-is-admissible flag.
+        // bare excess-return-is-admissible flag. The
+        // absent virtual excess-return branch is
+        // likewise the Verus-proved
+        // `excess_virtual_return_absent_is_chosen`
+        // (#79): chosen exactly when the return is
+        // not admissible, and never otherwise, so
+        // leaving every contribution unchanged keys
+        // on the proved predicate rather than the
+        // bare fallthrough after the virtual-return
+        // branch. The trailing `else` is reached
+        // only if the return is admissible yet the
+        // excess or its entry is missing, which
+        // admissibility excludes, so it is
+        // unreachable and likewise leaves the
+        // contributions unchanged defensively.
         let uncalled = state.uncalled_excess();
         let has_excess = uncalled.is_some();
         let is_contributor = has_excess
@@ -2055,10 +2069,9 @@ impl Holdem {
                         .count(),
                 ))
             });
-        if dekki_ledger::excess_virtual_return_is_chosen(dekki_ledger::excess_return_is_admissible(
-            has_excess,
-            is_contributor,
-        )) && let Some((seat, excess)) = uncalled
+        let admissible = dekki_ledger::excess_return_is_admissible(has_excess, is_contributor);
+        if dekki_ledger::excess_virtual_return_is_chosen(admissible)
+            && let Some((seat, excess)) = uncalled
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
             // The virtual return is the Verus-proved
@@ -2068,6 +2081,17 @@ impl Holdem {
             // bet), floored at zero for a restored state whose
             // street bet — and so excess — exceeds it.
             entry.1 = dekki_ledger::contribution_after_excess_return(entry.1, excess);
+        } else if dekki_ledger::excess_virtual_return_absent_is_chosen(admissible) {
+            // No admissible virtual return: every
+            // contribution stays exactly as before
+            // decomposition.
+        } else {
+            // Unreachable: the virtual-return branch
+            // above determines the admissibility half
+            // false here (an admissible return has an
+            // excess whose owner is a contributor, so
+            // its entry is present).
+            debug_assert!(false, "virtual excess-return branch choice fell through");
         }
         // Folded membership is the negation of the Verus-proved
         // `seat_is_contender` (#79): exactly the seated seats
