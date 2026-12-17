@@ -30,10 +30,11 @@ use dekki_ledger::{
     call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_is_chosen,
     capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
     check_is_offered, check_refusal_absent_is_chosen, check_refusal_is_chosen, chips_conserved,
-    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_is_chosen,
-    configured_button_deal_is_admissible, configured_button_deal_refusal_is_chosen,
-    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
-    contender_drop_is_chosen, contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
+    config_refusal_is_chosen, configured_button_deal_is_admissible,
+    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
+    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposition_is_chosen,
@@ -7037,4 +7038,19 @@ fn all_in_refusal_absent_is_chosen_exactly_when_all_in_admissible() {
     // inadmissible all-in never does.
     assert!(all_in_refusal_absent_is_chosen(true));
     assert!(!all_in_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn config_refusal_absent_is_chosen_exactly_when_config_valid() {
+    // The Verus contract (#79) pins the
+    // absent config-refusal branch
+    // being chosen to exactly a
+    // valid config. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls at its
+    // `Config::validate` outer gate:
+    // such a config validates, and an
+    // invalid config never does.
+    assert!(config_refusal_absent_is_chosen(true));
+    assert!(!config_refusal_absent_is_chosen(false));
 }
