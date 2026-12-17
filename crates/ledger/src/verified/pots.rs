@@ -13333,3 +13333,57 @@ verus! {
         !(has_river_aggressor && is_listed_contender)
     }
 }
+
+/// Whether the absent
+/// contender-drop branch is
+/// chosen in the Hold'em
+/// module's
+/// `evaluate_showdown`:
+/// exactly when the contender
+/// is admissible and has hole
+/// cards, so the contender is
+/// rankable and proceeds to
+/// hole-card evaluation
+/// instead of being dropped.
+/// A contender failing either
+/// half is dropped instead.
+/// The Hold'em module calls
+/// this for its production
+/// contender-drop decision
+/// inside `evaluate_showdown`,
+/// so proceeding to evaluate
+/// the contender keys on the
+/// proved predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// contender-drop branch,
+/// whose exact negation this
+/// predicate carries through.
+/// It complements
+/// [`contender_drop_is_chosen`],
+/// the sibling over the same
+/// admissibility and
+/// hole-card halves, and
+/// follows
+/// [`river_aggressor_shows_first_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn contender_drop_absent_is_chosen(admissible: bool, has_hole_cards: bool) -> bool {
+    admissible && has_hole_cards
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent contender-drop
+// branch being chosen to exactly a rankable contender —
+// chosen when both halves hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contender_drop_absent_is_chosen(admissible: bool, has_hole_cards: bool)
+        -> (result: bool)
+        ensures
+            result == (admissible && has_hole_cards),
+    {
+        admissible && has_hole_cards
+    }
+}

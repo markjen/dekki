@@ -146,6 +146,19 @@ pub fn evaluate_showdown(
         // drop keys on the proved predicate rather
         // than the bare negation of
         // `contender_is_rankable`.
+        // The absent contender-drop branch is likewise
+        // the Verus-proved
+        // `contender_drop_absent_is_chosen` (#79): chosen
+        // exactly when the contender is admissible and
+        // has hole cards, and never otherwise, so
+        // proceeding to hole-card evaluation keys on
+        // the proved predicate rather than the bare
+        // fallthrough after the contender-drop branch.
+        // The trailing `else` is reached only if the
+        // contender both is and is not rankable, which
+        // `contender_drop_is_chosen` excludes, so it is
+        // unreachable and likewise passes the contender
+        // over defensively.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(seat_count));
         let admissible = dekki_ledger::contender_is_admissible(
             seated,
@@ -160,57 +173,66 @@ pub fn evaluate_showdown(
             ));
         if dekki_ledger::contender_drop_is_chosen(admissible, has_hole_cards) {
             continue;
-        }
-        // The hole-card evaluation decision itself is
-        // the Verus-proved
-        // `hole_card_evaluation_is_chosen` (#79):
-        // chosen exactly when a hole-card entry is
-        // present for the contender, and never
-        // otherwise, so evaluating and ranking the
-        // entry keys on the proved predicate rather
-        // than the bare presence of the entry, and a
-        // contender with no entry is passed over
-        // exactly as before. The absent hole-card
-        // evaluation branch is likewise the
-        // Verus-proved
-        // `hole_card_evaluation_absent_is_chosen`
-        // (#79): chosen exactly when no hole-card
-        // entry is present for the contender, and
-        // never otherwise, so passing the contender
-        // over unranked keys on the proved predicate
-        // rather than the bare fallthrough after the
-        // hole-card evaluation branch. In its
-        // `else if` the hole-entry presence half is
-        // therefore always false — determined by the
-        // hole-card evaluation branch above it — so
-        // no other combination reaches it; it is
-        // kept as the proved, named decision, and
-        // the trailing `else` is unreachable and
-        // passes the contender over defensively.
-        let hole_entry = hole.iter().find(|(holder, _)| *holder == seat);
-        let has_hole_entry = hole_entry.is_some();
-        if dekki_ledger::hole_card_evaluation_is_chosen(has_hole_entry) {
-            let (_, cards) =
-                hole_entry.expect("hole-card evaluation chosen exactly when entry present");
-            let seven = [
-                to_eval_card(cards[0]),
-                to_eval_card(cards[1]),
-                board_eval[0],
-                board_eval[1],
-                board_eval[2],
-                board_eval[3],
-                board_eval[4],
-            ];
-            ranked.push((seat, evaluate_7(seven)?));
-        } else if dekki_ledger::hole_card_evaluation_absent_is_chosen(has_hole_entry) {
-            // No hole-card entry: contender passed over unranked.
+        } else if dekki_ledger::contender_drop_absent_is_chosen(admissible, has_hole_cards) {
+            // The hole-card evaluation decision itself is
+            // the Verus-proved
+            // `hole_card_evaluation_is_chosen` (#79):
+            // chosen exactly when a hole-card entry is
+            // present for the contender, and never
+            // otherwise, so evaluating and ranking the
+            // entry keys on the proved predicate rather
+            // than the bare presence of the entry, and a
+            // contender with no entry is passed over
+            // exactly as before. The absent hole-card
+            // evaluation branch is likewise the
+            // Verus-proved
+            // `hole_card_evaluation_absent_is_chosen`
+            // (#79): chosen exactly when no hole-card
+            // entry is present for the contender, and
+            // never otherwise, so passing the contender
+            // over unranked keys on the proved predicate
+            // rather than the bare fallthrough after the
+            // hole-card evaluation branch. In its
+            // `else if` the hole-entry presence half is
+            // therefore always false — determined by the
+            // hole-card evaluation branch above it — so
+            // no other combination reaches it; it is
+            // kept as the proved, named decision, and
+            // the trailing `else` is unreachable and
+            // passes the contender over defensively.
+            let hole_entry = hole.iter().find(|(holder, _)| *holder == seat);
+            let has_hole_entry = hole_entry.is_some();
+            if dekki_ledger::hole_card_evaluation_is_chosen(has_hole_entry) {
+                let (_, cards) =
+                    hole_entry.expect("hole-card evaluation chosen exactly when entry present");
+                let seven = [
+                    to_eval_card(cards[0]),
+                    to_eval_card(cards[1]),
+                    board_eval[0],
+                    board_eval[1],
+                    board_eval[2],
+                    board_eval[3],
+                    board_eval[4],
+                ];
+                ranked.push((seat, evaluate_7(seven)?));
+            } else if dekki_ledger::hole_card_evaluation_absent_is_chosen(has_hole_entry) {
+                // No hole-card entry: contender passed over unranked.
+            } else {
+                // Unreachable: the hole-card evaluation branch above
+                // determines the hole-entry presence half false here.
+                debug_assert!(
+                    false,
+                    "hole-card evaluation branch choice fell through: \
+                     has_hole_entry={has_hole_entry}"
+                );
+            }
         } else {
-            // Unreachable: the hole-card evaluation branch above
-            // determines the hole-entry presence half false here.
+            // Unreachable: the contender-drop branch above
+            // determines both halves true here.
             debug_assert!(
                 false,
-                "hole-card evaluation branch choice fell through: \
-                 has_hole_entry={has_hole_entry}"
+                "contender-drop branch choice fell through: \
+                 admissible={admissible}, has_hole_cards={has_hole_cards}"
             );
         }
     }

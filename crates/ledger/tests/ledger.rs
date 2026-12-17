@@ -37,10 +37,11 @@ use dekki_ledger::{
     configured_button_deal_is_admissible, configured_button_deal_refusal_absent_is_chosen,
     configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
     configured_deal_refusal_absent_is_chosen, configured_deal_refusal_is_chosen,
-    conserved_total_after_chips, contender_drop_is_chosen, contender_is_admissible,
-    contender_is_rankable, contributes_to_layer, contribution_after_excess_debit,
-    contribution_after_excess_return, contribution_after_moving_to_pot, contribution_consistent,
-    count_contributor, count_winner, current_bet_consistent, current_pots_decomposition_is_chosen,
+    conserved_total_after_chips, contender_drop_absent_is_chosen, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
+    contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
+    current_bet_consistent, current_pots_decomposition_is_chosen,
     current_pots_empty_fallback_is_chosen, dead_button_refusal_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_absent_is_chosen, deal_wrong_seat_count_refusal_is_chosen,
@@ -7364,4 +7365,23 @@ fn river_aggressor_shows_first_absent_is_chosen_exactly_when_not_present_and_lis
     assert!(river_aggressor_shows_first_absent_is_chosen(true, false));
     assert!(river_aggressor_shows_first_absent_is_chosen(false, true));
     assert!(river_aggressor_shows_first_absent_is_chosen(false, false));
+}
+
+#[test]
+fn contender_drop_absent_is_chosen_exactly_when_rankable() {
+    // The Verus contract (#79) pins the
+    // absent contender-drop branch
+    // being chosen to exactly a
+    // rankable contender. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls in
+    // `evaluate_showdown`: an
+    // admissible contender with hole
+    // cards proceeds to evaluation,
+    // and a contender failing either
+    // half never does.
+    assert!(contender_drop_absent_is_chosen(true, true));
+    assert!(!contender_drop_absent_is_chosen(true, false));
+    assert!(!contender_drop_absent_is_chosen(false, true));
+    assert!(!contender_drop_absent_is_chosen(false, false));
 }
