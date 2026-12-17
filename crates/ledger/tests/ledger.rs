@@ -24,10 +24,10 @@ use dekki_ledger::{
     bad_stacks_refusal_is_chosen, best_rank, betting_is_live, betting_resumes,
     betting_resumption_is_chosen, betting_turn_is_live, blind_payment, blind_raise_consistent,
     blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
-    board_is_complete, board_refusal_is_chosen, burn_card_count, button_deal_is_admissible,
-    button_is_dealable, button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered,
-    call_payment, call_refusal_absent_is_chosen, call_refusal_is_chosen,
-    candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
+    board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen, burn_card_count,
+    button_deal_is_admissible, button_is_dealable, button_refusal_absent_is_chosen,
+    button_refusal_is_chosen, call_is_offered, call_payment, call_refusal_absent_is_chosen,
+    call_refusal_is_chosen, candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_refusal_absent_is_chosen, check_refusal_is_chosen, chips_conserved,
     config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_is_chosen,
@@ -6990,4 +6990,19 @@ fn wager_refusal_absent_is_chosen_exactly_when_wager_admissible() {
     // an inadmissible wager never does.
     assert!(wager_refusal_absent_is_chosen(true));
     assert!(!wager_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn board_refusal_absent_is_chosen_exactly_when_board_complete() {
+    // The Verus contract (#79) pins the
+    // absent board-refusal branch being
+    // chosen to exactly a complete
+    // board. These cases pin the same
+    // answer at the API the Hold'em
+    // module calls in `showdown`: such
+    // a board proceeds to conversion
+    // and the hole-hand checks, and an
+    // incomplete board never does.
+    assert!(board_refusal_absent_is_chosen(true));
+    assert!(!board_refusal_absent_is_chosen(false));
 }

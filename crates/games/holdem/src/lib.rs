@@ -2492,11 +2492,32 @@ impl Holdem {
         // when the board is not complete, and never
         // otherwise. It sits before the hole-hand checks
         // below, so a showdown failing several halves keeps
-        // the existing error precedence.
-        if dekki_ledger::board_refusal_is_chosen(dekki_ledger::board_is_complete(count_u64(
-            board_cards.len(),
-        ))) {
+        // the existing error precedence. The absent
+        // board-refusal branch is likewise the
+        // Verus-proved `board_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so converting
+        // the board below keys on the proved predicate
+        // rather than the bare fallthrough after the
+        // refusal branch. In its `else if` the
+        // board-complete half is therefore always true
+        // — determined by the refusal branch above it —
+        // so no other combination reaches it; it is kept
+        // as the proved, named decision, and the trailing
+        // `else` is unreachable and proceeds to the
+        // conversion defensively.
+        let board_complete = dekki_ledger::board_is_complete(count_u64(board_cards.len()));
+        if dekki_ledger::board_refusal_is_chosen(board_complete) {
             return Err(Error::IllegalAction);
+        } else if dekki_ledger::board_refusal_absent_is_chosen(board_complete) {
+            // Complete board: proceed to conversion below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the board-complete half true here.
+            debug_assert!(
+                false,
+                "board refusal branch choice fell through: board_complete={board_complete}"
+            );
         }
         let board: [Card; 5] = board_cards.try_into().map_err(|_| Error::IllegalAction)?;
         let mut hole = Vec::with_capacity(contenders.len());
