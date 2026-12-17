@@ -10031,3 +10031,47 @@ verus! {
         has_rank_entry
     }
 }
+
+/// Whether the wager-ceiling
+/// computation branch is
+/// chosen in the Hold'em
+/// module's wager check:
+/// exactly when a wager may
+/// be offered to the seat, so
+/// the ceiling is computed
+/// (and its overflow refusal
+/// can fire) before the
+/// target guard. When no
+/// wager may be offered, the
+/// branch is never chosen and
+/// no ceiling is computed
+/// exactly as before. The
+/// Hold'em module calls this
+/// for its production
+/// wager-ceiling decision, so
+/// the decision keys on the
+/// proved predicate directly
+/// rather than the bare
+/// may-be-offered flag, whose
+/// acceptance this predicate
+/// carries through.
+#[cfg(not(dekki_verus))]
+pub const fn wager_ceiling_is_chosen(may_be_offered: bool) -> bool {
+    may_be_offered
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the wager-ceiling computation
+// branch being chosen to exactly a wager may be offered —
+// chosen when the may-be-offered half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_ceiling_is_chosen(may_be_offered: bool)
+        -> (result: bool)
+        ensures
+            result == may_be_offered,
+    {
+        may_be_offered
+    }
+}

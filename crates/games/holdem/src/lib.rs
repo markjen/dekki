@@ -1867,7 +1867,14 @@ impl Holdem {
         // `WagerTo(p, target)`. A restored street bet plus stack
         // may overflow `u64` (see `legal_options`); refuse with
         // the typed overflow error.
-        let max_target = if may_be_offered {
+        // The wager-ceiling computation decision
+        // itself is likewise the Verus-proved
+        // `wager_ceiling_is_chosen` (#79): chosen
+        // exactly when a wager may be offered, and
+        // never otherwise, so computing the ceiling
+        // keys on the proved predicate rather than
+        // the bare may-be-offered flag.
+        let max_target = if dekki_ledger::wager_ceiling_is_chosen(may_be_offered) {
             Some(
                 dekki_ledger::max_wager_target(state.street_bet[i], state.stacks[i])
                     .ok_or(Error::Overflow)?,
