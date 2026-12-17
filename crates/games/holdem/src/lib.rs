@@ -2110,8 +2110,16 @@ impl Holdem {
             // (`spec/HoldemBetting.tla`) is exactly the
             // `CanAct` seats when at least two contenders hold
             // chips, and empty — the all-in runout below —
-            // otherwise.
-            if dekki_ledger::betting_resumes(count_u64(state.can_act().len())) {
+            // otherwise. The betting-resumption branch
+            // itself is likewise the Verus-proved
+            // `betting_resumption_is_chosen` (#79):
+            // chosen exactly when betting resumes, and
+            // never otherwise, so seating the turn keys
+            // on the proved predicate rather than the
+            // bare betting-resumes flag.
+            if dekki_ledger::betting_resumption_is_chosen(dekki_ledger::betting_resumes(count_u64(
+                state.can_act().len(),
+            ))) {
                 let first = state.next_clockwise(state.button);
                 state.turn = state.first_clockwise_from(first, &state.needs_action());
                 return Ok(());
