@@ -56,8 +56,8 @@ use dekki_ledger::{
     invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
     is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
-    layer_amount, layer_is_refunded, legal_options_are_admissible, legal_options_are_blocked,
-    listed_eligible_seat_return_is_chosen, live_action_is_admissible,
+    layer_amount, layer_is_refunded, layer_refund_absent_is_chosen, legal_options_are_admissible,
+    legal_options_are_blocked, listed_eligible_seat_return_is_chosen, live_action_is_admissible,
     live_action_refusal_is_chosen, live_legal_options_are_admissible,
     live_legal_options_refusal_is_chosen, live_turn_action_is_consistent,
     live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
@@ -6859,4 +6859,23 @@ fn refund_credit_absent_is_chosen_exactly_when_no_refund_seat_present() {
     // one never does.
     assert!(refund_credit_absent_is_chosen(false));
     assert!(!refund_credit_absent_is_chosen(true));
+}
+
+#[test]
+fn layer_refund_absent_is_chosen_exactly_when_multi_contributor_with_eligible_contender() {
+    // The Verus contract (#79) pins the
+    // absent layer-refund branch
+    // being chosen to exactly a
+    // multi-contributor layer with
+    // an eligible contender. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls in `finish_layer`: such
+    // a layer proceeds to winner
+    // selection, and every refund
+    // shape never does.
+    assert!(layer_refund_absent_is_chosen(false, true));
+    assert!(!layer_refund_absent_is_chosen(true, true));
+    assert!(!layer_refund_absent_is_chosen(true, false));
+    assert!(!layer_refund_absent_is_chosen(false, false));
 }

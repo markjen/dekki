@@ -11708,3 +11708,58 @@ verus! {
         !has_refund_seat
     }
 }
+
+/// Whether the absent
+/// layer-refund branch
+/// is chosen in the
+/// Hold'em module's
+/// `finish_layer`:
+/// exactly when the
+/// layer has more than
+/// one contributor and
+/// at least one eligible
+/// contender, so it
+/// proceeds to winner
+/// selection. Only a
+/// single-contributor
+/// layer, or one with
+/// no eligible
+/// contender, refunds
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// proceed-to-winners
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the layer-refund
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`layer_is_refunded`],
+/// the sibling over the
+/// same single-contributor
+/// and has-eligible
+/// halves.
+#[cfg(not(dekki_verus))]
+pub const fn layer_refund_absent_is_chosen(single_contributor: bool, has_eligible: bool) -> bool {
+    !single_contributor && has_eligible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent layer-refund
+// branch being chosen to exactly a multi-contributor
+// layer with an eligible contender — chosen when both
+// halves hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn layer_refund_absent_is_chosen(single_contributor: bool, has_eligible: bool)
+        -> (result: bool)
+        ensures
+            result == (!single_contributor && has_eligible),
+    {
+        !single_contributor && has_eligible
+    }
+}

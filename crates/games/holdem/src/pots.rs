@@ -725,12 +725,28 @@ fn finish_layer(
     // single-contributor half, so it is computed only
     // for a multi-contributor layer, and both refund
     // shapes keep the identical pot below.
+    // The absent layer-refund branch is likewise the
+    // Verus-proved
+    // `layer_refund_absent_is_chosen` (#79):
+    // chosen exactly when the layer has more
+    // than one contributor and an eligible
+    // contender, and never otherwise, so
+    // proceeding to winner selection below
+    // keys on the proved predicate rather than
+    // the bare fallthrough after the
+    // layer-refund branch. In its `else if`
+    // the single-contributor half is therefore
+    // always false and the eligible half always
+    // true — determined by the layer-refund
+    // branch above it, with the eligible half
+    // ungated there — so no other combination
+    // reaches it; it is kept as the proved,
+    // named decision, and the trailing `else`
+    // is unreachable and proceeds defensively.
     let single_contributor = dekki_ledger::is_refund_layer(contributor_count);
-    if dekki_ledger::layer_is_refunded(
-        single_contributor,
-        single_contributor
-            || dekki_ledger::has_eligible_contender(crate::count_u64(eligible.len())),
-    ) {
+    let has_eligible = single_contributor
+        || dekki_ledger::has_eligible_contender(crate::count_u64(eligible.len()));
+    if dekki_ledger::layer_is_refunded(single_contributor, has_eligible) {
         // Model `Refund`: a lone contributor's chips were never
         // called. The no-eligible-contender shape is unreachable
         // for engine-produced contributions (see `decompose`):
@@ -742,6 +758,17 @@ fn finish_layer(
             winners: Vec::new(),
             refund_to: Some(contributors[0].0),
         });
+    } else if dekki_ledger::layer_refund_absent_is_chosen(single_contributor, has_eligible) {
+        // Multi-contributor layer with an eligible
+        // contender: proceed to winner selection below.
+    } else {
+        // Unreachable: the layer-refund branch above
+        // determines both halves here.
+        debug_assert!(
+            false,
+            "layer refund branch choice fell through: \
+             single_contributor={single_contributor}, has_eligible={has_eligible}"
+        );
     }
     // Winners: eligible contenders tied for the best rank, selected by
     // the Verus-proved `is_tied_best` (#79) over packed rank values
