@@ -3144,9 +3144,26 @@ impl GameModule for Holdem {
         // `check_is_offered` (#79): offered exactly when
         // `check_is_free` held for the turn seat, the
         // model's `streetBet[p] = currentBet` guard in
-        // `Check(p)` (`spec/HoldemBetting.tla`).
+        // `Check(p)` (`spec/HoldemBetting.tla`). The
+        // absent check-offer branch is likewise the
+        // Verus-proved `check_offer_absent_is_chosen`
+        // (#79): chosen exactly when the check is not
+        // free, and never otherwise, so listing no
+        // Check action keys on the proved predicate
+        // rather than the bare fallthrough after the
+        // offered-check branch. The trailing `else` is
+        // reached only if the check is both offered
+        // and not free, which `check_is_offered`
+        // excludes, so it is unreachable and likewise
+        // lists no Check action defensively.
         if dekki_ledger::check_is_offered(options.check) {
             actions.push(Action::Check);
+        } else if dekki_ledger::check_offer_absent_is_chosen(options.check) {
+            // No free check: no Check action is listed.
+        } else {
+            // Unreachable: the offered-check branch above
+            // determines the check half true here.
+            debug_assert!(false, "check-offer branch choice fell through");
         }
         // The offered call is the Verus-proved `call_is_offered`
         // (#79): offered exactly when `call_payment` returned an

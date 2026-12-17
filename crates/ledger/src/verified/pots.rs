@@ -13001,3 +13001,56 @@ verus! {
         !admissible
     }
 }
+
+/// Whether the absent
+/// check-offer branch is
+/// chosen in the Hold'em
+/// module's legal-action
+/// listing: exactly when
+/// the check is not free
+/// (the seat still owes
+/// chips), so no Check
+/// action is listed. Only
+/// a free check lists the
+/// Check action instead.
+/// The Hold'em module
+/// calls this for its
+/// production check-offer
+/// decision inside
+/// `legal_actions`, so
+/// listing no Check action
+/// keys on the proved
+/// predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// offered-check branch,
+/// whose exact negation
+/// this predicate carries
+/// through. It complements
+/// [`check_is_offered`],
+/// the sibling over the
+/// same free-check half,
+/// and follows
+/// [`excess_virtual_return_absent_is_chosen`],
+/// its sibling in the
+/// mid-hand pot view.
+#[cfg(not(dekki_verus))]
+pub const fn check_offer_absent_is_chosen(check: bool) -> bool {
+    !check
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent check-offer branch
+// being chosen to exactly the check not being free —
+// chosen when the free-check half fails, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_offer_absent_is_chosen(check: bool)
+        -> (result: bool)
+        ensures
+            result == !check,
+    {
+        !check
+    }
+}
