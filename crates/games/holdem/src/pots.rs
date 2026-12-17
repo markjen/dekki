@@ -492,10 +492,22 @@ pub fn decompose(
     // otherwise, so finishing the last run into a
     // layer keys on the proved predicate rather than
     // the bare open flag, and no layer is built when
-    // no run is open.
-    if dekki_ledger::final_run_flush_is_chosen(dekki_ledger::has_run_contributor(crate::count_u64(
-        run_contributors.len(),
-    ))) {
+    // no run is open. The absent final-flush
+    // branch is likewise the Verus-proved
+    // `final_run_flush_absent_is_chosen` (#79):
+    // chosen exactly when no run is open, and
+    // never otherwise, so building no final
+    // layer keys on the proved predicate rather
+    // than the bare fallthrough after the
+    // final-flush branch. In its `else if` the
+    // open half is therefore always false —
+    // determined by the final-flush branch above
+    // it — so no other combination reaches it;
+    // it is kept as the proved, named decision,
+    // and the trailing `else` is unreachable and
+    // builds no layer defensively.
+    let run_is_open = dekki_ledger::has_run_contributor(crate::count_u64(run_contributors.len()));
+    if dekki_ledger::final_run_flush_is_chosen(run_is_open) {
         pots.push(finish_layer(
             run_amount,
             prev_level,
@@ -505,6 +517,15 @@ pub fn decompose(
             button,
             seat_count,
         )?);
+    } else if dekki_ledger::final_run_flush_absent_is_chosen(run_is_open) {
+        // No open run: no final layer is built.
+    } else {
+        // Unreachable: the final-flush branch above
+        // determines the open half false here.
+        debug_assert!(
+            false,
+            "final-run flush branch choice fell through: run_is_open={run_is_open}"
+        );
     }
     Ok(pots)
 }
