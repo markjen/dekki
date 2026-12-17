@@ -1803,16 +1803,27 @@ impl Holdem {
             .map(Seat)
             .filter(|seat| !dekki_ledger::seat_is_contender(state.folded[State::idx(*seat)]))
             .collect();
-        match pots::decompose(&contributions, &folded, &[], state.button, state.seats()) {
-            Ok(mut pots) => {
-                for pot in &mut pots {
-                    pot.winners.clear();
-                }
-                pots
+        // The decomposition branch itself is the
+        // Verus-proved
+        // `current_pots_decomposition_is_chosen`
+        // (#79): chosen exactly when the
+        // contributions decomposed, and never
+        // otherwise, so returning the decomposed
+        // pots keys on the proved predicate
+        // rather than the bare success of the
+        // decomposition.
+        let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
+        if dekki_ledger::current_pots_decomposition_is_chosen(decomposed.is_ok()) {
+            let mut pots =
+                decomposed.expect("decomposition chosen exactly when decomposition succeeded");
+            for pot in &mut pots {
+                pot.winners.clear();
             }
+            pots
+        } else {
             // Unreachable: the engine only passes in-range seats and
             // contributions bounded by the deal-time stack check.
-            Err(_) => Vec::new(),
+            Vec::new()
         }
     }
 
