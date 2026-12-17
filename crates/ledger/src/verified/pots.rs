@@ -11977,3 +11977,59 @@ verus! {
         check_free
     }
 }
+
+/// Whether the absent
+/// call-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `act`: exactly when
+/// a call payment is
+/// present (the
+/// Verus-proved
+/// `call_payment`
+/// decided an amount
+/// owed), so the call
+/// proceeds to be paid
+/// into the pot. Only
+/// a call with no
+/// payment present is
+/// refused instead.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// proceed-to-call
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`call_refusal_is_chosen`],
+/// the sibling over the
+/// same payment-present
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn call_refusal_absent_is_chosen(payment_present: bool) -> bool {
+    payment_present
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent call-refusal
+// branch being chosen to exactly a present call payment
+// — chosen when the payment-present half holds, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn call_refusal_absent_is_chosen(payment_present: bool)
+        -> (result: bool)
+        ensures
+            result == payment_present,
+    {
+        payment_present
+    }
+}
