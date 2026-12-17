@@ -10065,6 +10065,96 @@ impl BigTwoRun {
         Some(self.has_seats_without_tied_cards_left_for_hand(hand))
     }
 
+    /// Whether every seat held a number of cards no
+    /// other seat held when 1-based recorded hand
+    /// `hand` ended, counted from the tied side:
+    /// whether
+    /// [`Self::seats_without_tied_cards_left_for_hand`]
+    /// is `SEATS`, so it is likewise whether every
+    /// entry of [`Self::cards_left_by_seat_for_hand`]
+    /// (equivalently
+    /// [`Self::cards_left_by_position_for_hand`])
+    /// occurs exactly once, the all-seats boolean
+    /// companion to
+    /// [`Self::seats_without_tied_cards_left_for_hand`]
+    /// alongside
+    /// [`Self::has_seats_without_tied_cards_left_for_hand`]
+    /// and
+    /// [`Self::all_seats_with_unique_cards_left_for_hand`].
+    /// It is true exactly when no seat's count is
+    /// tied, which a genuine hand reports only under
+    /// stop-on-first-out when the seats still holding
+    /// cards all hold different counts: under the
+    /// standard ending the seats that went out share
+    /// the winner's 0, so it is always false there,
+    /// and under stop-on-first-out it is false when
+    /// any two of the seats still holding cards tie.
+    /// It is exactly
+    /// [`Self::all_seats_with_unique_cards_left_for_hand`],
+    /// true exactly when
+    /// [`Self::seats_with_tied_cards_left_for_hand`]
+    /// is 0, equivalently when
+    /// [`Self::has_seats_with_tied_cards_left_for_hand`]
+    /// and [`Self::has_tied_cards_left_for_hand`] are
+    /// both false. The fields are public, so counting
+    /// the singletons in `results[hand - 1]`'s
+    /// `cards_left` unchecked panics for hand 0 or a
+    /// hand past the recorded ones, and labels an
+    /// answer from a hand-built or restored run no
+    /// sequence of dealt hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose
+    /// numbering disagrees with its results, that
+    /// carries a recorded result not genuine under
+    /// either ending, or whose recorded results
+    /// disagree with the hands it folded reports no
+    /// answer for any hand, and a `hand` outside the
+    /// recorded range likewise has no answer.
+    #[must_use]
+    pub fn all_seats_without_tied_cards_left_for_hand(&self, hand: u32) -> Option<bool> {
+        Some(self.seats_without_tied_cards_left_for_hand(hand)? == SEATS)
+    }
+
+    /// Whether every seat held a number of cards no
+    /// other seat held when 1-based recorded hand
+    /// `hand` ended, counted from the tied side,
+    /// strictly validated: the outer `Option` says
+    /// whether this run's history can be trusted at
+    /// all, and the inner one is exactly
+    /// [`Self::all_seats_without_tied_cards_left_for_hand`].
+    /// That helper reports `None` both for a `hand`
+    /// outside the recorded range of a genuine run —
+    /// hand 1 of a fresh run included — and for a run
+    /// whose numbering disagrees with its results,
+    /// that carries a recorded result not genuine
+    /// under either ending, or whose recorded results
+    /// disagree with the hands it folded, so a caller
+    /// rendering or persisting a hand's answer cannot
+    /// tell "no such hand yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_has_seats_without_tied_cards_left_for_hand`],
+    /// this reports no answer at all (outer `None`)
+    /// for such a disowned run; a genuine run reports
+    /// `Some(Some(answer))` for a recorded hand,
+    /// genuine under either ending, and `Some(None)`
+    /// for a `hand` outside the recorded range. The
+    /// answer is true exactly when
+    /// [`Self::validated_seats_without_tied_cards_left_for_hand`]
+    /// is `SEATS`, false exactly when
+    /// [`Self::validated_has_seats_with_tied_cards_left_for_hand`]
+    /// is true, and exactly
+    /// [`Self::validated_all_seats_with_unique_cards_left_for_hand`],
+    /// the all-seats-without-tied boolean companion
+    /// to the by-seat and by-position arrays alongside
+    /// [`Self::validated_seats_without_tied_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_all_seats_without_tied_cards_left_for_hand(
+        &self,
+        hand: u32,
+    ) -> Option<Option<bool>> {
+        self.completed_hands()?;
+        Some(self.all_seats_without_tied_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -36595,6 +36685,157 @@ mod tests {
                 );
                 assert_eq!(
                     inconsistent.validated_has_seats_without_tied_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_all_seats_without_tied_cards_left_for_hand_names_genuine_answers_and_refuses_the_rest()
+     {
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let pair = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 5, 3],
+        };
+        let all_unique = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let triple = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [5, 0, 5, 5],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(
+                BigTwoRun::new().all_seats_without_tied_cards_left_for_hand(hand),
+                None
+            );
+            assert_eq!(
+                BigTwoRun::new().validated_all_seats_without_tied_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(vec![standard, pair, all_unique, triple], 5);
+        // Every seat is untied only in the all-unique
+        // hand (the seats-without-tied counts are
+        // 1/2/4/1), so the answer is true there alone,
+        // exactly all-seats-with-unique, and false
+        // exactly when some seat is tied.
+        for (hand, without, answer) in [
+            (1u32, 1u8, false),
+            (2, 2, false),
+            (3, 4, true),
+            (4, 1, false),
+        ] {
+            assert_eq!(
+                mixed.validated_seats_without_tied_cards_left_for_hand(hand),
+                Some(Some(without)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_with_unique_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_seats_with_tied_cards_left_for_hand(hand),
+                Some(Some(!answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_tied_cards_left_for_hand(hand),
+                Some(Some(!answer)),
+                "hand {hand}"
+            );
+            for counts in [
+                mixed
+                    .validated_cards_left_by_seat_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+                mixed
+                    .validated_cards_left_by_position_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+            ] {
+                assert_eq!(
+                    counts.iter().all(|count| counts
+                        .iter()
+                        .filter(|other| **other == *count)
+                        .count()
+                        == 1),
+                    answer,
+                    "hand {hand}"
+                );
+            }
+            assert_eq!(
+                mixed.validated_all_seats_without_tied_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_tied_cards_left_for_hand(hand),
+                Some(mixed.all_seats_without_tied_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 5, u32::MAX] {
+            assert_eq!(
+                mixed.all_seats_without_tied_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_tied_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(
+                    with_bogus.all_seats_without_tied_cards_left_for_hand(hand),
+                    None
+                );
+                assert_eq!(
+                    with_bogus.validated_all_seats_without_tied_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 3, 4, 6, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2, 3, 4] {
+                assert_eq!(
+                    inconsistent.all_seats_without_tied_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+                assert_eq!(
+                    inconsistent.validated_all_seats_without_tied_cards_left_for_hand(hand),
                     None,
                     "hand {hand} of run numbered {hand_number}"
                 );
