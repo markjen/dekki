@@ -2848,9 +2848,26 @@ impl GameModule for Holdem {
         // earlier branch names; the proved
         // gates make it unreachable, which
         // the debug assertion there pins.
-        if dekki_ledger::configured_deal_refusal_is_chosen(
-            dekki_ledger::configured_deal_is_admissible(config_ok, deal_ok),
-        ) {
+        // The absent
+        // configured-deal-refusal branch is
+        // likewise the Verus-proved
+        // `configured_deal_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the configured
+        // deal is admissible, and never
+        // otherwise, so the button draw below
+        // keys on the proved predicate rather than
+        // the bare fallthrough after the refusal
+        // branch. In its `else if` the admissible
+        // half is therefore always true —
+        // determined by the refusal branch above
+        // it — so no other combination reaches
+        // it; it is kept as the proved, named
+        // decision, and the trailing `else` is
+        // unreachable and likewise proceeds
+        // defensively.
+        let configured_deal_admissible =
+            dekki_ledger::configured_deal_is_admissible(config_ok, deal_ok);
+        if dekki_ledger::configured_deal_refusal_is_chosen(configured_deal_admissible) {
             return Err(
                 if dekki_ledger::invalid_blinds_refusal_is_chosen(blinds_ok) {
                     Error::InvalidBlinds
@@ -2884,6 +2901,15 @@ impl GameModule for Holdem {
                     Error::TooFewPlayers
                 },
             );
+        } else if dekki_ledger::configured_deal_refusal_absent_is_chosen(configured_deal_admissible)
+        {
+            // Admissible configured deal: the
+            // button draw proceeds below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the admissible half true
+            // here.
+            debug_assert!(false, "configured deal refusal branch choice fell through");
         }
         // A missing draw falls back through the
         // Verus-proved `drawn_offset_or_first` (#79) to
