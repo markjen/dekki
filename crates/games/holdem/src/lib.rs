@@ -1518,13 +1518,29 @@ impl Holdem {
         // `configured_button_deal_refusal_is_chosen`
         // (#79): chosen exactly when the configured
         // button deal is not admissible, and never
-        // otherwise.
-        if dekki_ledger::configured_button_deal_refusal_is_chosen(
-            dekki_ledger::configured_button_deal_is_admissible(
-                config_ok,
-                dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
-            ),
-        ) {
+        // otherwise. The absent
+        // configured-button-deal-refusal branch is
+        // likewise the Verus-proved
+        // `configured_button_deal_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the configured
+        // button deal is admissible, and never
+        // otherwise, so dealing proceeding below
+        // keys on the proved predicate rather than
+        // the bare fallthrough after the refusal
+        // branch. In its `else if` the admissible
+        // half is therefore always true —
+        // determined by the refusal branch above
+        // it — so no other combination reaches
+        // it; it is kept as the proved, named
+        // decision, and the trailing `else` is
+        // unreachable and likewise proceeds
+        // defensively.
+        let configured_button_deal_admissible = dekki_ledger::configured_button_deal_is_admissible(
+            config_ok,
+            dekki_ledger::button_deal_is_admissible(deal_ok, button_ok),
+        );
+        if dekki_ledger::configured_button_deal_refusal_is_chosen(configured_button_deal_admissible)
+        {
             return Err(
                 if dekki_ledger::invalid_blinds_refusal_is_chosen(blinds_ok) {
                     Error::InvalidBlinds
@@ -1566,6 +1582,19 @@ impl Holdem {
                     debug_assert!(false, "outer gate rejected a deal no refusal branch names");
                     Error::DeadButtonUnsupported
                 },
+            );
+        } else if dekki_ledger::configured_button_deal_refusal_absent_is_chosen(
+            configured_button_deal_admissible,
+        ) {
+            // Admissible configured button deal:
+            // dealing proceeds below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the admissible half true
+            // here.
+            debug_assert!(
+                false,
+                "configured button deal refusal branch choice fell through"
             );
         }
         // The issued total is the Verus-proved

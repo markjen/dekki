@@ -32,9 +32,9 @@ use dekki_ledger::{
     check_is_offered, check_refusal_absent_is_chosen, check_refusal_is_chosen, chips_conserved,
     config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
     config_refusal_is_chosen, configured_button_deal_is_admissible,
-    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_drop_is_chosen,
-    contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
+    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
+    contender_drop_is_chosen, contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposition_is_chosen,
@@ -7053,4 +7053,20 @@ fn config_refusal_absent_is_chosen_exactly_when_config_valid() {
     // invalid config never does.
     assert!(config_refusal_absent_is_chosen(true));
     assert!(!config_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn configured_button_deal_refusal_absent_is_chosen_exactly_when_deal_admissible() {
+    // The Verus contract (#79) pins the
+    // absent configured-button-deal-
+    // refusal branch being chosen to
+    // exactly an admissible configured
+    // button deal. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls at its
+    // `deal_with_button` outer gate:
+    // such a deal proceeds, and an
+    // inadmissible deal never does.
+    assert!(configured_button_deal_refusal_absent_is_chosen(true));
+    assert!(!configured_button_deal_refusal_absent_is_chosen(false));
 }
