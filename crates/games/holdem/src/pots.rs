@@ -949,13 +949,42 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         // same gated half feeds both gates, so a pot
         // naming winners can never be skipped on the
         // gated value.
+        // The absent winnerless-pot branch is likewise
+        // the Verus-proved
+        // `winnerless_pot_absent_is_chosen` (#79):
+        // chosen exactly when the pot names at
+        // least one winner, and never otherwise,
+        // so proceeding to winner validation and
+        // splitting below keys on the proved
+        // predicate rather than the bare
+        // fallthrough after the winnerless
+        // branches. In its `else if` the
+        // has-winners half is therefore always
+        // true — determined by the winnerless
+        // branches above it, with the gated
+        // holds-chips half always false there —
+        // so no other combination reaches it; it
+        // is kept as the proved, named decision,
+        // and the trailing `else` is unreachable
+        // and proceeds defensively.
         let has_winners = dekki_ledger::has_winner(crate::count_u64(pot.winners.len()));
         let holds_chips = !has_winners && dekki_ledger::pot_holds_chips(pot.amount);
         if dekki_ledger::winnerless_pot_is_refused(has_winners, holds_chips) {
             return Err(PotsError::NoWinners);
-        }
-        if dekki_ledger::winnerless_pot_is_skipped(has_winners, holds_chips) {
+        } else if dekki_ledger::winnerless_pot_is_skipped(has_winners, holds_chips) {
             continue;
+        } else if dekki_ledger::winnerless_pot_absent_is_chosen(has_winners) {
+            // Pot naming winners: proceed to winner
+            // validation and splitting below.
+        } else {
+            // Unreachable: the winnerless branches
+            // above determine the has-winners half
+            // true here.
+            debug_assert!(
+                false,
+                "winnerless pot branch choice fell through: \
+                 has_winners={has_winners}, holds_chips={holds_chips}"
+            );
         }
         // The winner count is the fold of the Verus-proved
         // `count_winner` (#79) over the validated winners: exactly
