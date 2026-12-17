@@ -68,8 +68,9 @@ use dekki_ledger::{
     next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
     not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total,
     open_run_flush_absent_is_chosen, open_run_is_flushed, opening_current_bet, pot_holds_chips,
-    ranked_seat_reveal_absent_is_chosen, ranked_seat_reveal_is_chosen, refund_credit_is_chosen,
-    refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    ranked_seat_reveal_absent_is_chosen, ranked_seat_reveal_is_chosen,
+    refund_credit_absent_is_chosen, refund_credit_is_chosen, refund_pot_bad_seat_refusal_is_chosen,
+    refund_pot_is_admissible, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_record_absent_is_chosen, river_aggressor_record_is_chosen,
     river_aggressor_shows_first, river_showdown_is_chosen, same_contributor_membership,
@@ -6841,4 +6842,21 @@ fn empty_credit_absent_is_chosen_exactly_when_credit_holds_chips() {
     // credit never does.
     assert!(empty_credit_absent_is_chosen(true));
     assert!(!empty_credit_absent_is_chosen(false));
+}
+
+#[test]
+fn refund_credit_absent_is_chosen_exactly_when_no_refund_seat_present() {
+    // The Verus contract (#79) pins the
+    // absent refund-credit branch
+    // being chosen to exactly no
+    // refund seat being named. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls in `credits`: a pot
+    // naming no refund seat proceeds
+    // to winner validation and
+    // splitting, and a pot naming
+    // one never does.
+    assert!(refund_credit_absent_is_chosen(false));
+    assert!(!refund_credit_absent_is_chosen(true));
 }
