@@ -10589,3 +10589,46 @@ verus! {
         is_candidate
     }
 }
+
+/// Whether the listed-eligible
+/// seat return branch is chosen
+/// in the Hold'em next-eligible
+/// clockwise search: exactly
+/// when the seat under
+/// inspection is listed among
+/// the eligible seats, so that
+/// seat is returned as the next
+/// eligible seat. When the seat
+/// is not listed eligible, the
+/// branch is never chosen and
+/// the search moves on
+/// clockwise. The Hold'em
+/// module calls this for its
+/// production next-eligible
+/// decision, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare listed-eligible
+/// flag, whose acceptance
+/// this predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn listed_eligible_seat_return_is_chosen(is_listed_eligible: bool) -> bool {
+    is_listed_eligible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the listed-eligible seat
+// return branch being chosen to exactly the seat being
+// listed eligible — chosen when the listed-eligible
+// half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn listed_eligible_seat_return_is_chosen(is_listed_eligible: bool)
+        -> (result: bool)
+        ensures
+            result == is_listed_eligible,
+    {
+        is_listed_eligible
+    }
+}
