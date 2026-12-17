@@ -2531,11 +2531,34 @@ impl Holdem {
             // river, and never otherwise, so going to
             // showdown keys on the proved predicate
             // rather than the bare street-is-river flag.
-            if dekki_ledger::river_showdown_is_chosen(dekki_ledger::street_is_river(
-                state.street == Street::River,
-            )) {
+            // The absent river-showdown branch is
+            // likewise the Verus-proved
+            // `river_showdown_absent_is_chosen` (#79):
+            // chosen exactly when the closing street
+            // is not the river, and never otherwise, so
+            // advancing to the next street keys on the
+            // proved predicate rather than the bare
+            // fallthrough after the showdown branch. In
+            // its `else if` the street-is-river half is
+            // therefore always false — determined by
+            // the showdown branch above it — so no
+            // other combination reaches it; it is kept
+            // as the proved, named decision, and the
+            // trailing `else` is unreachable and
+            // likewise advances to the next street
+            // defensively.
+            let is_river = dekki_ledger::street_is_river(state.street == Street::River);
+            if dekki_ledger::river_showdown_is_chosen(is_river) {
                 self.showdown(state, cards, events)?;
                 return Ok(());
+            } else if dekki_ledger::river_showdown_absent_is_chosen(is_river) {
+                // Non-river close: the next street is
+                // dealt below.
+            } else {
+                // Unreachable: the showdown branch above
+                // determines the street-is-river half
+                // false here.
+                debug_assert!(false, "river showdown branch choice fell through");
             }
             state.river_aggressor = None;
             state.street = match state.street {
