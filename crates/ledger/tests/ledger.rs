@@ -70,7 +70,7 @@ use dekki_ledger::{
     open_run_flush_absent_is_chosen, open_run_is_flushed, opening_current_bet, pot_holds_chips,
     ranked_seat_reveal_absent_is_chosen, ranked_seat_reveal_is_chosen,
     refund_credit_absent_is_chosen, refund_credit_is_chosen, refund_pot_bad_seat_refusal_is_chosen,
-    refund_pot_is_admissible, refund_pot_refusal_is_chosen,
+    refund_pot_is_admissible, refund_pot_refusal_absent_is_chosen, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_record_absent_is_chosen, river_aggressor_record_is_chosen,
     river_aggressor_shows_first, river_showdown_is_chosen, same_contributor_membership,
@@ -6911,4 +6911,21 @@ fn winner_refusal_absent_is_chosen_exactly_when_winner_is_admissible() {
     // winner never does.
     assert!(winner_refusal_absent_is_chosen(true));
     assert!(!winner_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn refund_pot_refusal_absent_is_chosen_exactly_when_refund_pot_is_admissible() {
+    // The Verus contract (#79) pins the
+    // absent refund-pot-refusal branch
+    // being chosen to exactly an
+    // admissible refund pot. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls in `credits`: such a pot
+    // proceeds to be credited to the
+    // refund seat, and an
+    // inadmissible refund pot never
+    // does.
+    assert!(refund_pot_refusal_absent_is_chosen(true));
+    assert!(!refund_pot_refusal_absent_is_chosen(false));
 }

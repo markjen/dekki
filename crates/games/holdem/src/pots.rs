@@ -890,12 +890,31 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // rejects that no earlier branch names; the
             // proved gates make it unreachable, which the
             // debug assertion there pins.
+            // The absent refund-pot-refusal
+            // branch is likewise the
+            // Verus-proved
+            // `refund_pot_refusal_absent_is_chosen`
+            // (#79): chosen exactly when the
+            // refund pot is admissible, and
+            // never otherwise, so proceeding
+            // to credit the refund seat below
+            // keys on the proved predicate
+            // rather than the bare
+            // fallthrough after the refusal
+            // branch. In its `else if` the
+            // admissible half is therefore
+            // always true — determined by
+            // the refusal branch above it —
+            // so no other combination reaches
+            // it; it is kept as the proved,
+            // named decision, and the
+            // trailing `else` is unreachable
+            // and proceeds defensively.
             let payee_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
             let has_winners = dekki_ledger::has_winner(crate::count_u64(pot.winners.len()));
-            if dekki_ledger::refund_pot_refusal_is_chosen(dekki_ledger::refund_pot_is_admissible(
-                payee_valid,
-                has_winners,
-            )) {
+            let refund_pot_admissible =
+                dekki_ledger::refund_pot_is_admissible(payee_valid, has_winners);
+            if dekki_ledger::refund_pot_refusal_is_chosen(refund_pot_admissible) {
                 return Err(
                     if dekki_ledger::refund_pot_bad_seat_refusal_is_chosen(payee_valid) {
                         PotsError::BadSeat(seat)
@@ -912,6 +931,16 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                         );
                         PotsError::RefundWithWinners
                     },
+                );
+            } else if dekki_ledger::refund_pot_refusal_absent_is_chosen(refund_pot_admissible) {
+                // Admissible refund pot: proceed to crediting below.
+            } else {
+                // Unreachable: the refusal branch above
+                // determines the admissible half true here.
+                debug_assert!(
+                    false,
+                    "refund pot refusal branch choice fell through: \
+                     refund_pot_admissible={refund_pot_admissible}"
                 );
             }
             add_credit(&mut totals, seat, pot.amount)?;
