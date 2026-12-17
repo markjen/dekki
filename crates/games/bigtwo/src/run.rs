@@ -14193,6 +14193,120 @@ impl BigTwoRun {
         Some(self.has_seats_without_distinct_repeated_tie_sizes_cards_left_for_hand(hand))
     }
 
+    /// Whether every seat held a number of cards left
+    /// whose distinct tie size was shared by another
+    /// distinct number of cards left when 1-based
+    /// recorded hand `hand` ended, counted from the
+    /// distinct-unique-tie-sizes side: whether
+    /// [`Self::seats_without_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// is `SEATS`, so it is likewise whether every
+    /// entry of [`Self::cards_left_by_seat_for_hand`]
+    /// (equivalently
+    /// [`Self::cards_left_by_position_for_hand`]) has a
+    /// tie size that is not one of the distinct unique
+    /// tie sizes counted by
+    /// [`Self::distinct_unique_tie_sizes_cards_left_for_hand`],
+    /// the all-seats boolean companion to
+    /// [`Self::seats_without_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// alongside
+    /// [`Self::has_seats_without_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// and
+    /// [`Self::all_seats_with_distinct_repeated_tie_sizes_cards_left_for_hand`].
+    /// It is exactly
+    /// [`Self::all_distinct_repeated_tie_sizes_cards_left_for_hand`],
+    /// [`Self::all_seats_with_distinct_repeated_tie_sizes_cards_left_for_hand`]
+    /// and
+    /// [`Self::all_seats_without_unique_tie_size_cards_left_for_hand`]
+    /// (neither this nor
+    /// [`Self::all_seats_with_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// is the negation of the other): a genuine hand
+    /// always reports false under the standard ending
+    /// (tie sizes 3 and 1, each held by one distinct
+    /// count), and under stop-on-first-out it is true
+    /// exactly when every seat holds a unique count
+    /// (tie size 1 for every distinct count), and false
+    /// when one pair of the seats still holding cards
+    /// ties (tie sizes 2, 1, and 1) or all three seats
+    /// still holding cards tie (tie sizes 3 and 1
+    /// again). It is true exactly when
+    /// [`Self::seats_with_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// is 0, equivalently when
+    /// [`Self::has_distinct_unique_tie_sizes_cards_left_for_hand`],
+    /// [`Self::has_seats_with_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// and
+    /// [`Self::has_seats_with_unique_tie_size_cards_left_for_hand`]
+    /// are all false. The fields are public, so counting
+    /// the seats in `results[hand - 1]`'s `cards_left`
+    /// unchecked panics for hand 0 or a hand past the
+    /// recorded ones, and labels an answer from a
+    /// hand-built or restored run no sequence of dealt
+    /// hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose numbering
+    /// disagrees with its results, that carries a
+    /// recorded result not genuine under either ending,
+    /// or whose recorded results disagree with the
+    /// hands it folded reports no answer for any hand,
+    /// and a `hand` outside the recorded range likewise
+    /// has no answer.
+    #[must_use]
+    pub fn all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+        &self,
+        hand: u32,
+    ) -> Option<bool> {
+        Some(self.seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand)? == SEATS)
+    }
+
+    /// Whether every seat held a number of cards left
+    /// whose distinct tie size was shared by another
+    /// distinct number of cards left when 1-based
+    /// recorded hand `hand` ended, counted from the
+    /// distinct-unique-tie-sizes side, strictly
+    /// validated: the outer `Option` says whether this
+    /// run's history can be trusted at all, and the
+    /// inner one is exactly
+    /// [`Self::all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand`].
+    /// That helper reports `None` both for a `hand`
+    /// outside the recorded range of a genuine run —
+    /// hand 1 of a fresh run included — and for a run
+    /// whose numbering disagrees with its results, that
+    /// carries a recorded result not genuine under
+    /// either ending, or whose recorded results disagree
+    /// with the hands it folded, so a caller rendering
+    /// or persisting a hand's answer cannot tell "no
+    /// such hand yet" from "this history cannot be
+    /// trusted". Like
+    /// [`Self::validated_has_seats_without_distinct_unique_tie_sizes_cards_left_for_hand`],
+    /// this reports no answer at all (outer `None`) for
+    /// such a disowned run; a genuine run reports
+    /// `Some(Some(answer))` for a recorded hand, genuine
+    /// under either ending, and `Some(None)` for a
+    /// `hand` outside the recorded range. The answer is
+    /// true exactly when
+    /// [`Self::validated_seats_without_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// is `SEATS`, exactly
+    /// [`Self::validated_all_distinct_repeated_tie_sizes_cards_left_for_hand`],
+    /// [`Self::validated_all_seats_with_distinct_repeated_tie_sizes_cards_left_for_hand`]
+    /// and
+    /// [`Self::validated_all_seats_without_unique_tie_size_cards_left_for_hand`],
+    /// and false exactly when
+    /// [`Self::validated_has_distinct_unique_tie_sizes_cards_left_for_hand`],
+    /// [`Self::validated_has_seats_with_distinct_unique_tie_sizes_cards_left_for_hand`]
+    /// and
+    /// [`Self::validated_has_seats_with_unique_tie_size_cards_left_for_hand`]
+    /// are true, the
+    /// all-seats-without-distinct-unique-tie-sizes
+    /// boolean companion to the by-seat and by-position
+    /// arrays alongside
+    /// [`Self::validated_seats_without_distinct_unique_tie_sizes_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+        &self,
+        hand: u32,
+    ) -> Option<Option<bool>> {
+        self.completed_hands()?;
+        Some(self.all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -47905,6 +48019,209 @@ mod tests {
                 assert_eq!(
                     inconsistent
                         .validated_has_seats_without_distinct_repeated_tie_sizes_cards_left_for_hand(
+                            hand
+                        ),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand_names_genuine_answers_and_refuses_the_rest()
+     {
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let pair = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 5, 3],
+        };
+        let all_unique = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let triple = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [5, 0, 5, 5],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(
+                BigTwoRun::new()
+                    .all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                None
+            );
+            assert_eq!(
+                BigTwoRun::new()
+                    .validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+                        hand
+                    ),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(vec![standard, pair, all_unique, triple], 5);
+        // All seats without a distinct unique tie size:
+        // standard false and triple false (tie sizes 3
+        // and 1, each held by one distinct count), pair
+        // false (tie sizes 2, 1, and 1) and all-unique
+        // true (tie size 1 for every distinct count).
+        for (hand, without, all) in [
+            (1u32, 0u8, false),
+            (2, 2, false),
+            (3, SEATS, true),
+            (4, 0u8, false),
+        ] {
+            assert_eq!(all, without == SEATS, "hand {hand}");
+            assert_eq!(
+                mixed.validated_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                Some(Some(without)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_distinct_repeated_tie_sizes_cards_left_for_hand(hand),
+                Some(Some(all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed
+                    .validated_all_seats_with_distinct_repeated_tie_sizes_cards_left_for_hand(hand),
+                Some(Some(all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_unique_tie_size_cards_left_for_hand(hand),
+                Some(Some(all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                Some(Some(!all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_seats_with_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                Some(Some(!all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_seats_with_unique_tie_size_cards_left_for_hand(hand),
+                Some(Some(!all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_mixed_seats_with_distinct_unique_tie_sizes_cards_left_for_hand(
+                    hand
+                ),
+                Some(Some(without > 0 && without < SEATS)),
+                "hand {hand}"
+            );
+            for counts in [
+                mixed
+                    .validated_cards_left_by_seat_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+                mixed
+                    .validated_cards_left_by_position_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+            ] {
+                let mut sizes: Vec<usize> = Vec::new();
+                for (index, count) in counts.iter().enumerate() {
+                    if !counts[..index].contains(count) {
+                        sizes.push(counts.iter().filter(|other| *other == count).count());
+                    }
+                }
+                assert_eq!(
+                    counts.iter().all(|count| {
+                        let size = counts.iter().filter(|other| **other == *count).count();
+                        sizes.iter().filter(|other| **other == size).count() != 1
+                    }),
+                    all,
+                    "hand {hand}"
+                );
+            }
+            assert_eq!(
+                mixed.all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                Some(all),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+                    hand
+                ),
+                Some(Some(all)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+                    hand
+                ),
+                Some(mixed.all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 5, u32::MAX] {
+            assert_eq!(
+                mixed.all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+                    hand
+                ),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(
+                    with_bogus
+                        .all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                    None
+                );
+                assert_eq!(
+                    with_bogus
+                        .validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
+                            hand
+                        ),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 3, 4, 6, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2, 3, 4] {
+                assert_eq!(
+                    inconsistent
+                        .all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+                assert_eq!(
+                    inconsistent
+                        .validated_all_seats_without_distinct_unique_tie_sizes_cards_left_for_hand(
                             hand
                         ),
                     None,
