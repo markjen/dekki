@@ -1037,8 +1037,33 @@ fn add_credit(totals: &mut BTreeMap<Seat, u64>, seat: Seat, amount: u64) -> Resu
     // the credit holds no chips, and never otherwise, so
     // the early return keys on the proved predicate rather
     // than the bare negation of `pot_holds_chips`.
-    if dekki_ledger::empty_credit_is_chosen(dekki_ledger::pot_holds_chips(amount)) {
+    // The absent empty-credit branch is likewise
+    // the Verus-proved
+    // `empty_credit_absent_is_chosen` (#79):
+    // chosen exactly when the credit holds
+    // chips, and never otherwise, so proceeding
+    // to accumulation below keys on the proved
+    // predicate rather than the bare
+    // fallthrough after the empty-credit
+    // branch. In its `else if` the holds-chips
+    // half is therefore always true —
+    // determined by the empty-credit branch
+    // above it — so no other combination
+    // reaches it; it is kept as the proved,
+    // named decision, and the trailing `else`
+    // is unreachable and proceeds defensively.
+    let holds_chips = dekki_ledger::pot_holds_chips(amount);
+    if dekki_ledger::empty_credit_is_chosen(holds_chips) {
         return Ok(());
+    } else if dekki_ledger::empty_credit_absent_is_chosen(holds_chips) {
+        // A positive credit: proceed to accumulation below.
+    } else {
+        // Unreachable: the empty-credit branch above
+        // determines the holds-chips half true here.
+        debug_assert!(
+            false,
+            "empty credit branch choice fell through: holds_chips={holds_chips}"
+        );
     }
     let entry = totals.entry(seat).or_insert(0);
     // Accumulation is the Verus-proved `add_credit_amount` (#79):
