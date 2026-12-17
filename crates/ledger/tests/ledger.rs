@@ -49,13 +49,14 @@ use dekki_ledger::{
     eligible_for_layer, eligible_seats_are_valid, empty_credit_absent_is_chosen,
     empty_credit_is_chosen, empty_decompose_absent_is_chosen, empty_decompose_is_chosen,
     empty_showdown_is_chosen, excess_return_absent_is_chosen, excess_return_is_admissible,
-    excess_return_is_chosen, excess_virtual_return_is_chosen, extend_layer_amount,
-    final_run_flush_absent_is_chosen, final_run_flush_is_chosen, first_shower_search_is_chosen,
-    fold_is_offered, fold_refusal_absent_is_chosen, fold_refusal_is_chosen,
-    fold_win_absent_is_chosen, fold_win_is_chosen, fold_win_pot_after_contribution,
-    hand_complete_refusal_is_chosen, hand_is_complete, hand_muck_is_chosen, hand_must_reveal,
-    hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
+    excess_return_is_chosen, excess_virtual_return_absent_is_chosen,
+    excess_virtual_return_is_chosen, extend_layer_amount, final_run_flush_absent_is_chosen,
+    final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
+    fold_refusal_absent_is_chosen, fold_refusal_is_chosen, fold_win_absent_is_chosen,
+    fold_win_is_chosen, fold_win_pot_after_contribution, hand_complete_refusal_is_chosen,
+    hand_is_complete, hand_muck_is_chosen, hand_must_reveal, hand_reveal_is_chosen,
+    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
+    has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
     heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_absent_is_chosen,
     hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_absent_is_chosen,
     hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
@@ -7233,4 +7234,25 @@ fn river_showdown_absent_is_chosen_exactly_when_the_close_is_not_the_river() {
     // never does.
     assert!(river_showdown_absent_is_chosen(false));
     assert!(!river_showdown_absent_is_chosen(true));
+}
+
+#[test]
+fn excess_virtual_return_absent_is_chosen_exactly_when_the_return_is_not_admissible() {
+    // The Verus contract (#79) pins the
+    // absent virtual
+    // excess-return branch
+    // being chosen to exactly
+    // the return not being
+    // admissible. These cases
+    // pin the same answer at
+    // the API the Hold'em
+    // module calls in
+    // `current_pots`: a return
+    // that is not admissible
+    // leaves every
+    // contribution unchanged,
+    // and an admissible
+    // return never does.
+    assert!(excess_virtual_return_absent_is_chosen(false));
+    assert!(!excess_virtual_return_absent_is_chosen(true));
 }
