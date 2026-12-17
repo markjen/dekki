@@ -13215,3 +13215,57 @@ verus! {
         wager.is_none()
     }
 }
+
+/// Whether the absent
+/// all-in-offer branch is
+/// chosen in the Hold'em
+/// module's legal-action
+/// listing: exactly when
+/// [`offered_all_in_total`]
+/// returned no total
+/// (`all_in_total is None`),
+/// so no AllIn action is
+/// listed. Only a present
+/// all-in total lists the
+/// AllIn action instead.
+/// The Hold'em module
+/// calls this for its
+/// production all-in-offer
+/// decision inside
+/// `legal_actions`, so
+/// listing no AllIn action
+/// keys on the proved
+/// predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// offered-all-in branch,
+/// whose exact negation
+/// this predicate carries
+/// through. It complements
+/// [`all_in_is_offered`],
+/// the sibling over the
+/// same all-in-total half,
+/// and follows
+/// [`wager_offer_absent_is_chosen`],
+/// its sibling in the
+/// legal-action listing.
+#[cfg(not(dekki_verus))]
+pub fn all_in_offer_absent_is_chosen(all_in_total: Option<u64>) -> bool {
+    all_in_total.is_none()
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent all-in-offer branch
+// being chosen to exactly no all-in total — chosen when
+// `offered_all_in_total` returned no total, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_offer_absent_is_chosen(all_in_total: Option<u64>)
+        -> (result: bool)
+        ensures
+            result == (all_in_total is None),
+    {
+        all_in_total.is_none()
+    }
+}

@@ -3247,9 +3247,27 @@ impl GameModule for Holdem {
         // `all_in_is_offered` (#79): offered exactly when
         // `offered_all_in_total` returned a total, the
         // model's all-in `Call(p)` / `WagerTo(p, maxTarget)`
-        // (`spec/HoldemBetting.tla`).
+        // (`spec/HoldemBetting.tla`). The absent
+        // all-in-offer branch is likewise the
+        // Verus-proved `all_in_offer_absent_is_chosen`
+        // (#79): chosen exactly when
+        // `offered_all_in_total` returned no total, and
+        // never otherwise, so listing no AllIn action
+        // keys on the proved predicate rather than the
+        // bare fallthrough after the offered-all-in
+        // branch. The trailing `else` is reached only
+        // if the all-in total is both present and
+        // absent, which `all_in_is_offered` excludes,
+        // so it is unreachable and likewise lists no
+        // AllIn action defensively.
         if dekki_ledger::all_in_is_offered(options.all_in_total) {
             actions.push(Action::AllIn);
+        } else if dekki_ledger::all_in_offer_absent_is_chosen(options.all_in_total) {
+            // No all-in total: no AllIn action is listed.
+        } else {
+            // Unreachable: the offered-all-in branch above
+            // determines the all-in total present here.
+            debug_assert!(false, "all-in-offer branch choice fell through");
         }
         actions
     }
