@@ -12840,3 +12840,51 @@ verus! {
         !is_absent
     }
 }
+
+/// Whether the absent
+/// fold-win branch is chosen
+/// at the Hold'em street
+/// close: exactly when it is
+/// not a fold win, so more
+/// than one contender remains
+/// and the street reset
+/// proceeds. Only a fold win
+/// settles the sole contender
+/// instead. The Hold'em
+/// module calls this for its
+/// production street-close
+/// decision inside
+/// `close_streets`, so
+/// proceeding past the
+/// fold-win settlement keys
+/// on the proved predicate
+/// directly rather than the
+/// bare fallthrough after the
+/// settlement branch, whose
+/// exact negation this
+/// predicate carries
+/// through. It complements
+/// [`fold_win_is_chosen`],
+/// the sibling over the same
+/// fold-win half, and follows
+/// [`absent_turn_runout_absent_is_chosen`],
+/// its sibling at the deal.
+#[cfg(not(dekki_verus))]
+pub const fn fold_win_absent_is_chosen(is_fold_win: bool) -> bool {
+    !is_fold_win
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent fold-win branch
+// being chosen to exactly not a fold win — chosen when
+// the fold-win half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_win_absent_is_chosen(is_fold_win: bool)
+        -> (result: bool)
+        ensures
+            result == !is_fold_win,
+    {
+        !is_fold_win
+    }
+}
