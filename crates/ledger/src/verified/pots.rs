@@ -12506,3 +12506,62 @@ verus! {
         configured_deal_admissible
     }
 }
+
+/// Whether the absent
+/// live-action-refusal
+/// branch is chosen at the
+/// Hold'em module's
+/// `apply` outer gate:
+/// exactly when the live
+/// action is admissible
+/// ([`live_action_is_admissible`]
+/// holds — the action is
+/// admissible and the turn
+/// is live), so the action
+/// proceeds. Only an
+/// inadmissible live action
+/// is refused instead. The
+/// Hold'em module calls
+/// this for its production
+/// action-proceeds decision
+/// inside `apply`, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`live_action_refusal_is_chosen`],
+/// the sibling over the
+/// same admissible half,
+/// and follows
+/// [`configured_deal_refusal_absent_is_chosen`],
+/// its sibling at the
+/// configured-deal gate.
+#[cfg(not(dekki_verus))]
+pub const fn live_action_refusal_absent_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// live-action-refusal branch being chosen to
+// exactly an admissible live action
+// — chosen when the admissible half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_action_refusal_absent_is_chosen(
+        live_action_admissible: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}
