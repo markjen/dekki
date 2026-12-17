@@ -11068,3 +11068,57 @@ verus! {
         !has_excess
     }
 }
+
+/// Whether the absent
+/// hole-card evaluation
+/// branch is chosen when
+/// ranking showdown
+/// contenders: exactly
+/// when no hole-card
+/// entry is present for
+/// the contender, so the
+/// contender is passed
+/// over unranked. When an
+/// entry is present, the
+/// branch is never chosen
+/// and the entry is
+/// evaluated and ranked
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// showdown-ranking
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the hole-card
+/// evaluation branch,
+/// whose negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`hole_card_evaluation_is_chosen`],
+/// the sibling over the
+/// same hole-entry
+/// presence half.
+#[cfg(not(dekki_verus))]
+pub const fn hole_card_evaluation_absent_is_chosen(has_hole_entry: bool) -> bool {
+    !has_hole_entry
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent hole-card
+// evaluation branch being chosen to exactly no hole-card
+// entry being present — chosen when the hole-entry
+// presence half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn hole_card_evaluation_absent_is_chosen(has_hole_entry: bool)
+        -> (result: bool)
+        ensures
+            result == !has_hole_entry,
+    {
+        !has_hole_entry
+    }
+}

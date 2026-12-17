@@ -49,10 +49,11 @@ use dekki_ledger::{
     hand_complete_refusal_is_chosen, hand_is_complete, hand_muck_is_chosen, hand_must_reveal,
     hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
     has_ranked_contender, has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
-    heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_is_chosen,
-    hole_hand_is_complete, hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_absent_is_chosen,
+    hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_is_chosen,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_is_chosen, layer_amount, layer_is_refunded,
     legal_options_are_admissible, legal_options_are_blocked, listed_eligible_seat_return_is_chosen,
     live_action_is_admissible, live_action_refusal_is_chosen, live_legal_options_are_admissible,
@@ -6657,4 +6658,21 @@ fn excess_return_absent_is_chosen_exactly_when_no_excess_is_present() {
     // excess never does.
     assert!(excess_return_absent_is_chosen(false));
     assert!(!excess_return_absent_is_chosen(true));
+}
+
+#[test]
+fn hole_card_evaluation_absent_is_chosen_exactly_when_no_hole_entry_is_present() {
+    // The Verus contract (#79) pins the
+    // absent hole-card evaluation branch
+    // being chosen to exactly no
+    // hole-card entry being present.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls when ranking showdown
+    // contenders: a contender with no
+    // entry is passed over unranked,
+    // and a contender with an entry
+    // never is.
+    assert!(hole_card_evaluation_absent_is_chosen(false));
+    assert!(!hole_card_evaluation_absent_is_chosen(true));
 }
