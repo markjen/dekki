@@ -12033,3 +12033,56 @@ verus! {
         payment_present
     }
 }
+
+/// Whether the absent
+/// fold-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `act`: exactly when
+/// the seat owes chips
+/// ([`seat_owes_chips`]
+/// holds — the street
+/// bet is below the
+/// current bet), so the
+/// fold proceeds to be
+/// recorded. Only a
+/// fold owing no chips
+/// is refused instead.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// proceed-to-fold
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`fold_refusal_is_chosen`],
+/// the sibling over the
+/// same owes-chips half.
+#[cfg(not(dekki_verus))]
+pub const fn fold_refusal_absent_is_chosen(owes_chips: bool) -> bool {
+    owes_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent fold-refusal
+// branch being chosen to exactly a seat owing chips
+// — chosen when the owes-chips half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_refusal_absent_is_chosen(owes_chips: bool)
+        -> (result: bool)
+        ensures
+            result == owes_chips,
+    {
+        owes_chips
+    }
+}

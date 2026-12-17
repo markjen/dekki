@@ -3134,12 +3134,33 @@ impl GameModule for Holdem {
                 // when the seat does not owe chips, and never
                 // otherwise. It sits after the admission chain
                 // above, so an action failing several halves
-                // keeps the existing error precedence.
-                if dekki_ledger::fold_refusal_is_chosen(dekki_ledger::seat_owes_chips(
-                    next.street_bet[i],
-                    next.current_bet,
-                )) {
+                // keeps the existing error precedence. The absent
+                // fold-refusal branch is likewise the
+                // Verus-proved `fold_refusal_absent_is_chosen`
+                // (#79): chosen exactly when the seat owes
+                // chips, and never otherwise, so recording the
+                // fold below keys on the proved predicate
+                // rather than the bare fallthrough after the
+                // refusal branch. In its `else if` the
+                // owes-chips half is therefore always true
+                // — determined by the refusal branch above it —
+                // so no other combination reaches it; it is kept
+                // as the proved, named decision, and the trailing
+                // `else` is unreachable and records the fold
+                // defensively.
+                let owes_chips =
+                    dekki_ledger::seat_owes_chips(next.street_bet[i], next.current_bet);
+                if dekki_ledger::fold_refusal_is_chosen(owes_chips) {
                     return Err(Error::IllegalAction);
+                } else if dekki_ledger::fold_refusal_absent_is_chosen(owes_chips) {
+                    // Seat owes chips: proceed to recording below.
+                } else {
+                    // Unreachable: the refusal branch above
+                    // determines the owes-chips half true here.
+                    debug_assert!(
+                        false,
+                        "fold refusal branch choice fell through: owes_chips={owes_chips}"
+                    );
                 }
                 next.folded[i] = true;
                 next.last_acted_bet[i] = Some(next.street_bet[i]);
