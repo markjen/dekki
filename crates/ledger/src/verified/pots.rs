@@ -11608,3 +11608,51 @@ verus! {
         has_level
     }
 }
+
+/// Whether the absent
+/// empty-credit branch
+/// is chosen in the
+/// Hold'em module's
+/// `add_credit`: exactly
+/// when the credit holds
+/// chips ([`pot_holds_chips`]
+/// holds), so accumulation
+/// into the totals proceeds.
+/// Only with no chips does
+/// the empty result return
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// proceed-to-accumulation
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the empty-credit
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`empty_credit_is_chosen`],
+/// the sibling over the
+/// same holds-chips half.
+#[cfg(not(dekki_verus))]
+pub const fn empty_credit_absent_is_chosen(holds_chips: bool) -> bool {
+    holds_chips
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent empty-credit
+// branch being chosen to exactly a credit holding chips
+// — chosen when the holds-chips half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn empty_credit_absent_is_chosen(holds_chips: bool)
+        -> (result: bool)
+        ensures
+            result == holds_chips,
+    {
+        holds_chips
+    }
+}
