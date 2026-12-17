@@ -1761,7 +1761,14 @@ impl Holdem {
         // and never otherwise. The contributor half
         // still short-circuits on the excess half, so
         // its scan is computed only when an excess
-        // exists.
+        // exists. The virtual excess-return branch
+        // itself is likewise the Verus-proved
+        // `excess_virtual_return_is_chosen` (#79):
+        // chosen exactly when the return is
+        // admissible, and never otherwise, so
+        // virtually returning the excess keys on
+        // the proved predicate rather than the
+        // bare excess-return-is-admissible flag.
         let uncalled = state.uncalled_excess();
         let has_excess = uncalled.is_some();
         let is_contributor = has_excess
@@ -1773,8 +1780,10 @@ impl Holdem {
                         .count(),
                 ))
             });
-        if dekki_ledger::excess_return_is_admissible(has_excess, is_contributor)
-            && let Some((seat, excess)) = uncalled
+        if dekki_ledger::excess_virtual_return_is_chosen(dekki_ledger::excess_return_is_admissible(
+            has_excess,
+            is_contributor,
+        )) && let Some((seat, excess)) = uncalled
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
             // The virtual return is the Verus-proved

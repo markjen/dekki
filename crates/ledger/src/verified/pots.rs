@@ -10303,3 +10303,58 @@ verus! {
         is_river
     }
 }
+
+/// Whether the virtual
+/// excess-return branch
+/// is chosen in the
+/// Hold'em module's
+/// mid-hand pot view:
+/// exactly when the
+/// return is admissible
+/// (an uncalled excess
+/// is present and its
+/// owner is a
+/// contributor), so the
+/// excess is virtually
+/// returned before the
+/// pots are decomposed.
+/// When the return is
+/// not admissible, the
+/// branch is never
+/// chosen and every
+/// contribution stays
+/// exactly as before.
+/// The Hold'em module
+/// calls this for its
+/// production virtual
+/// excess-return
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare
+/// excess-return-is-admissible
+/// flag, whose
+/// acceptance this
+/// predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn excess_virtual_return_is_chosen(admissible: bool) -> bool {
+    admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the virtual excess-return
+// branch being chosen to exactly the return being
+// admissible — chosen when the admissibility half holds,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_virtual_return_is_chosen(admissible: bool)
+        -> (result: bool)
+        ensures
+            result == admissible,
+    {
+        admissible
+    }
+}

@@ -403,7 +403,9 @@
 //! betting-resumption-is-chosen predicate
 //! [`betting_resumption_is_chosen`], and the
 //! river-aggressor-record-is-chosen predicate
-//! [`river_aggressor_record_is_chosen`] (#79).
+//! [`river_aggressor_record_is_chosen`], and the
+//! excess-virtual-return-is-chosen predicate
+//! [`excess_virtual_return_is_chosen`] (#79).
 
 mod verified;
 
@@ -433,15 +435,16 @@ pub use verified::pots::{
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, empty_credit_is_chosen,
     empty_decompose_is_chosen, empty_showdown_is_chosen, excess_return_is_admissible,
-    excess_return_is_chosen, extend_layer_amount, final_run_flush_is_chosen,
-    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen, fold_win_is_chosen,
-    fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
-    hand_muck_is_chosen, hand_must_reveal, hand_reveal_is_chosen, has_contribution_level,
-    has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
-    has_winner, hole_card_count, hole_card_evaluation_is_chosen, hole_hand_is_complete,
-    hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    excess_return_is_chosen, excess_virtual_return_is_chosen, extend_layer_amount,
+    final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
+    fold_refusal_is_chosen, fold_win_is_chosen, fold_win_pot_after_contribution,
+    hand_complete_refusal_is_chosen, hand_is_complete, hand_muck_is_chosen, hand_must_reveal,
+    hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
+    has_ranked_contender, has_run_contributor, has_winner, hole_card_count,
+    hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_is_chosen,
+    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
+    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_is_chosen, layer_amount, layer_is_refunded,
     legal_options_are_admissible, legal_options_are_blocked, live_action_is_admissible,
     live_action_refusal_is_chosen, live_legal_options_are_admissible,
