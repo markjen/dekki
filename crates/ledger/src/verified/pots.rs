@@ -11016,3 +11016,55 @@ verus! {
         !is_river
     }
 }
+
+/// Whether the absent
+/// excess-return branch
+/// is chosen when closing
+/// a street: exactly when
+/// the uncalled-excess
+/// scan reports no
+/// excess, so no stack or
+/// contribution is
+/// touched. When an
+/// excess is present, the
+/// branch is never chosen
+/// and the excess is
+/// returned to its owner
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// street-close decision,
+/// so the decision keys
+/// on the proved
+/// predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// excess-return branch,
+/// whose negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`excess_return_is_chosen`],
+/// the sibling over the
+/// same excess-presence
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn excess_return_absent_is_chosen(has_excess: bool) -> bool {
+    !has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent excess-return
+// branch being chosen to exactly no excess being present
+// — chosen when the excess-presence half fails, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_return_absent_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == !has_excess,
+    {
+        !has_excess
+    }
+}
