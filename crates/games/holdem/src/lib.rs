@@ -1784,10 +1784,33 @@ impl Holdem {
         // exactly when a wager may be offered, and
         // never otherwise, so computing the offered
         // range keys on the proved predicate rather
-        // than the bare may-be-offered flag.
+        // than the bare may-be-offered flag. The
+        // absent-range branch is likewise the
+        // Verus-proved
+        // `wager_range_absent_is_chosen` (#79):
+        // chosen exactly when no wager may be
+        // offered, and never otherwise, so offering
+        // no range keys on the proved predicate
+        // rather than the bare `else` after the
+        // wager-range branch. In its `else if` the
+        // may-be-offered half is therefore always
+        // false — fixed by the wager-range branch
+        // above it — so no other combination
+        // reaches it; it is kept as the proved,
+        // named decision, and the trailing `else`
+        // is unreachable and offers no range
+        // defensively.
         let wager = if dekki_ledger::wager_range_is_chosen(may_be_offered) {
             dekki_ledger::wager_range(street_bet, stack, state.current_bet, state.last_full_raise)
+        } else if dekki_ledger::wager_range_absent_is_chosen(may_be_offered) {
+            None
         } else {
+            // Unreachable: the wager-range branch above fixes
+            // the may-be-offered half false here.
+            debug_assert!(
+                false,
+                "wager-range branch choice fell through: may_be_offered={may_be_offered}"
+            );
             None
         };
         // The offered all-in total is the Verus-proved
