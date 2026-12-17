@@ -260,7 +260,20 @@ pub fn evaluate_showdown(
     // is not a listed contender, and never otherwise,
     // so the loop keys on the proved predicate rather
     // than the bare negation of
-    // `seat_is_listed_contender`.
+    // `seat_is_listed_contender`. The absent
+    // river-aggressor-shows-first branch is likewise
+    // the Verus-proved
+    // `river_aggressor_shows_first_absent_is_chosen`
+    // (#79): chosen exactly when no river aggressor
+    // is present or the aggressor is not listed, and
+    // never otherwise, so falling back to the
+    // clockwise search keys on the proved predicate
+    // rather than the bare fallthrough after the
+    // river-aggressor branch. The trailing `else` is
+    // reached only if the aggressor both shows first
+    // and does not, which `river_aggressor_shows_first`
+    // excludes, so it is unreachable and likewise
+    // falls back to the clockwise search defensively.
     let has_river_aggressor = river_aggressor.is_some();
     let is_listed_contender = has_river_aggressor
         && river_aggressor.is_some_and(|aggressor| {
@@ -271,30 +284,41 @@ pub fn evaluate_showdown(
                     .count(),
             ))
         });
-    let first = match river_aggressor {
-        Some(aggressor)
-            if dekki_ledger::river_aggressor_shows_first(
-                has_river_aggressor,
-                is_listed_contender,
-            ) =>
+    let clockwise_first = || {
+        let mut seat = next_clockwise(button, seat_count);
+        while dekki_ledger::first_shower_search_is_chosen(dekki_ledger::seat_is_listed_contender(
+            crate::count_u64(
+                contender_seats
+                    .iter()
+                    .filter(|&contender| contender == &seat)
+                    .count(),
+            ),
+        )) {
+            seat = next_clockwise(seat, seat_count);
+        }
+        seat
+    };
+    let first =
+        if dekki_ledger::river_aggressor_shows_first(has_river_aggressor, is_listed_contender)
+            && let Some(aggressor) = river_aggressor
         {
             aggressor
-        }
-        _ => {
-            let mut seat = next_clockwise(button, seat_count);
-            while dekki_ledger::first_shower_search_is_chosen(
-                dekki_ledger::seat_is_listed_contender(crate::count_u64(
-                    contender_seats
-                        .iter()
-                        .filter(|&contender| contender == &seat)
-                        .count(),
-                )),
-            ) {
-                seat = next_clockwise(seat, seat_count);
-            }
-            seat
-        }
-    };
+        } else if dekki_ledger::river_aggressor_shows_first_absent_is_chosen(
+            has_river_aggressor,
+            is_listed_contender,
+        ) {
+            clockwise_first()
+        } else {
+            // Unreachable: the river-aggressor branch above
+            // determines both halves true here.
+            debug_assert!(
+                false,
+                "river-aggressor first-shower branch choice fell through: \
+             has_river_aggressor={has_river_aggressor}, \
+             is_listed_contender={is_listed_contender}"
+            );
+            clockwise_first()
+        };
     let order = show_order(first, &contender_seats, seat_count);
 
     // Reveal: all-in shows everything; otherwise the first shower reveals
