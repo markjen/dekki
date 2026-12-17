@@ -12142,3 +12142,59 @@ verus! {
         is_admissible
     }
 }
+
+/// Whether the absent
+/// board-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `showdown`: exactly
+/// when the board is
+/// complete
+/// ([`board_is_complete`]
+/// holds — exactly five
+/// community cards), so
+/// the showdown proceeds
+/// to convert the board
+/// and check the hole
+/// hands. Only an
+/// incomplete board is
+/// refused instead. The
+/// Hold'em module calls
+/// this for its
+/// production
+/// proceed-to-showdown
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`board_refusal_is_chosen`],
+/// the sibling over the
+/// same board-complete
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn board_refusal_absent_is_chosen(board_complete: bool) -> bool {
+    board_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent board-refusal
+// branch being chosen to exactly a complete board
+// — chosen when the board-complete half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn board_refusal_absent_is_chosen(board_complete: bool)
+        -> (result: bool)
+        ensures
+            result == board_complete,
+    {
+        board_complete
+    }
+}
