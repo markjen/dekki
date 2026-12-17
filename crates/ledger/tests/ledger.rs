@@ -103,9 +103,9 @@ use dekki_ledger::{
     turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     viewer_is_hand_owner, wager_additional_chips, wager_ceiling_absent_is_chosen,
     wager_ceiling_is_chosen, wager_is_admissible, wager_is_full, wager_is_offered,
-    wager_may_be_offered, wager_range, wager_range_absent_is_chosen, wager_range_is_chosen,
-    wager_refusal_absent_is_chosen, wager_refusal_is_chosen, wager_target_is_legal,
-    winner_bad_seat_refusal_is_chosen, winner_duplicate_refusal_is_chosen,
+    wager_may_be_offered, wager_offer_absent_is_chosen, wager_range, wager_range_absent_is_chosen,
+    wager_range_is_chosen, wager_refusal_absent_is_chosen, wager_refusal_is_chosen,
+    wager_target_is_legal, winner_bad_seat_refusal_is_chosen, winner_duplicate_refusal_is_chosen,
     winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
     winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
     winnerless_pot_absent_is_chosen, winnerless_pot_is_refused, winnerless_pot_is_skipped,
@@ -7308,4 +7308,22 @@ fn fold_offer_absent_is_chosen_exactly_when_no_fold_is_offered() {
     // fold never does.
     assert!(fold_offer_absent_is_chosen(false));
     assert!(!fold_offer_absent_is_chosen(true));
+}
+
+#[test]
+fn wager_offer_absent_is_chosen_exactly_when_there_is_no_wager_range() {
+    // The Verus contract (#79) pins the
+    // absent wager-offer branch
+    // being chosen to exactly
+    // no wager range. These
+    // cases pin the same answer
+    // at the API the Hold'em
+    // module calls in
+    // `legal_actions`: no wager
+    // range lists no WagerTo
+    // action, and a present
+    // wager range never does.
+    assert!(wager_offer_absent_is_chosen(None));
+    assert!(!wager_offer_absent_is_chosen(Some((1, 1))));
+    assert!(!wager_offer_absent_is_chosen(Some((50, 100))));
 }
