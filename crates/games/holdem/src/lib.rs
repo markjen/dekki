@@ -2747,11 +2747,35 @@ impl GameModule for Holdem {
         // valid, and never otherwise. It sits after
         // config validation above, so a deal failing
         // several halves keeps the existing error
-        // precedence.
-        if dekki_ledger::deal_wrong_seat_count_refusal_is_chosen(dekki_ledger::seat_count_is_valid(
-            u64::from(seats),
-        )) {
+        // precedence. The absent
+        // deal wrong-seat-count-refusal branch is
+        // likewise the Verus-proved
+        // `deal_wrong_seat_count_refusal_absent_is_chosen`
+        // (#79): chosen exactly when the seat count is
+        // valid, and never otherwise, so drawing the
+        // button below keys on the proved predicate
+        // rather than the bare fallthrough after the
+        // refusal branch. In its `else if` the validity
+        // half is therefore always true — determined by
+        // the refusal branch above it — so no other
+        // combination reaches it; it is kept as the
+        // proved, named decision, and the trailing
+        // `else` is unreachable and likewise proceeds
+        // defensively.
+        let seat_count_valid = dekki_ledger::seat_count_is_valid(u64::from(seats));
+        if dekki_ledger::deal_wrong_seat_count_refusal_is_chosen(seat_count_valid) {
             return Err(Error::WrongSeatCount);
+        } else if dekki_ledger::deal_wrong_seat_count_refusal_absent_is_chosen(seat_count_valid) {
+            // Valid seat count: drawing the
+            // button proceeds below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the validity half true
+            // here.
+            debug_assert!(
+                false,
+                "deal wrong seat count refusal branch choice fell through"
+            );
         }
         let stacks = vec![config.starting_stack; usize::from(seats)];
         // The drawn offset becomes a seat number through

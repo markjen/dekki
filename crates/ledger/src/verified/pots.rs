@@ -12629,3 +12629,59 @@ verus! {
         live_legal_options_admissible
     }
 }
+
+/// Whether the absent
+/// deal wrong-seat-count-refusal
+/// branch is chosen at the
+/// Hold'em module's `deal`
+/// gate: exactly when the
+/// seat count is valid
+/// ([`seat_count_is_valid`]
+/// holds — 2..=10 seats), so
+/// dealing proceeds to draw
+/// the button. Only an
+/// invalid seat count is
+/// refused instead. The
+/// Hold'em module calls
+/// this for its production
+/// dealing decision inside
+/// `deal`, so the decision
+/// keys on the proved
+/// predicate directly rather
+/// than the bare fallthrough
+/// after the refusal branch,
+/// whose exact negation this
+/// predicate carries
+/// through; it still follows
+/// config validation, so a
+/// deal failing several
+/// halves keeps the existing
+/// error precedence. It
+/// complements
+/// [`deal_wrong_seat_count_refusal_is_chosen`],
+/// the sibling over the
+/// same validity half, and
+/// follows
+/// [`live_legal_options_refusal_absent_is_chosen`],
+/// its sibling at the
+/// live-legal-options gate.
+#[cfg(not(dekki_verus))]
+pub const fn deal_wrong_seat_count_refusal_absent_is_chosen(seat_count_valid: bool) -> bool {
+    seat_count_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// deal wrong-seat-count-refusal branch being chosen to
+// exactly a valid seat count — chosen when the validity
+// half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_wrong_seat_count_refusal_absent_is_chosen(seat_count_valid: bool)
+        -> (result: bool)
+        ensures
+            result == seat_count_valid,
+    {
+        seat_count_valid
+    }
+}
