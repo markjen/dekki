@@ -11280,3 +11280,52 @@ verus! {
         !level_is_kept
     }
 }
+
+/// Whether the absent
+/// final-run flush
+/// branch is chosen in
+/// the Hold'em module's
+/// `decompose`: exactly
+/// when no run is open,
+/// so no final layer is
+/// built. When a run is
+/// open, the branch is
+/// never chosen and the
+/// run is finished into
+/// a layer instead. The
+/// Hold'em module calls
+/// this for its
+/// production final-run
+/// flush decision, so
+/// the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the final-run
+/// flush branch, whose
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`final_run_flush_is_chosen`],
+/// the sibling over the
+/// same open half.
+#[cfg(not(dekki_verus))]
+pub const fn final_run_flush_absent_is_chosen(run_is_open: bool) -> bool {
+    !run_is_open
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent final-run flush
+// branch being chosen to exactly no run being open
+// — chosen when the open half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn final_run_flush_absent_is_chosen(run_is_open: bool)
+        -> (result: bool)
+        ensures
+            result == !run_is_open,
+    {
+        !run_is_open
+    }
+}
