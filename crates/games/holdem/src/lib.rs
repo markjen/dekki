@@ -2222,8 +2222,25 @@ impl Holdem {
             // presence of the scan result, and a
             // street with no excess leaves every
             // stack and contribution exactly as
-            // before.
-            if dekki_ledger::excess_return_is_chosen(excess.is_some()) {
+            // before. The absent excess-return
+            // branch is likewise the Verus-proved
+            // `excess_return_absent_is_chosen`
+            // (#79): chosen exactly when the scan
+            // reports no excess, and never
+            // otherwise, so returning nothing keys
+            // on the proved predicate rather than
+            // the bare fallthrough after the
+            // excess-return branch. In its
+            // `else if` the excess-presence half
+            // is therefore always false — fixed by
+            // the excess-return branch above it —
+            // so no other combination reaches it;
+            // it is kept as the proved, named
+            // decision, and the trailing `else`
+            // is unreachable and returns nothing
+            // defensively.
+            let has_excess = excess.is_some();
+            if dekki_ledger::excess_return_is_chosen(has_excess) {
                 let (seat, amount) =
                     excess.expect("excess return chosen exactly when excess present");
                 let i = State::idx(seat);
@@ -2247,6 +2264,15 @@ impl Holdem {
                 state.contribution[i] =
                     dekki_ledger::contribution_after_excess_debit(state.contribution[i], amount)
                         .ok_or(Error::Overflow)?;
+            } else if dekki_ledger::excess_return_absent_is_chosen(has_excess) {
+                // No excess: no stack or contribution touched.
+            } else {
+                // Unreachable: the excess-return branch above
+                // fixes the excess-presence half false here.
+                debug_assert!(
+                    false,
+                    "excess-return branch choice fell through: has_excess={has_excess}"
+                );
             }
             events.push(Event::StreetClosed {
                 street: state.street,
