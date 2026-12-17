@@ -41,7 +41,7 @@ use dekki_ledger::{
     eligible_for_layer, eligible_seats_are_valid, empty_credit_is_chosen,
     empty_decompose_is_chosen, empty_showdown_is_chosen, excess_return_is_admissible,
     excess_return_is_chosen, extend_layer_amount, final_run_flush_is_chosen,
-    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen,
+    first_shower_search_is_chosen, fold_is_offered, fold_refusal_is_chosen, fold_win_is_chosen,
     fold_win_pot_after_contribution, hand_complete_refusal_is_chosen, hand_is_complete,
     hand_muck_is_chosen, hand_must_reveal, hand_reveal_is_chosen, has_contribution_level,
     has_eligible_contender, has_enough_players, has_ranked_contender, has_run_contributor,
@@ -6332,4 +6332,19 @@ fn wager_range_is_chosen_exactly_when_wager_may_be_offered() {
     // and one that may not never does.
     assert!(wager_range_is_chosen(true));
     assert!(!wager_range_is_chosen(false));
+}
+
+#[test]
+fn fold_win_is_chosen_exactly_when_it_is_a_fold_win() {
+    // The Verus contract (#79) pins the
+    // fold-win settlement branch being
+    // chosen to exactly a fold win.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls in its street close: a
+    // sole contender is settled the
+    // whole pot, and a street with
+    // more contenders never is.
+    assert!(fold_win_is_chosen(true));
+    assert!(!fold_win_is_chosen(false));
 }
