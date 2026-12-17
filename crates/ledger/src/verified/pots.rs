@@ -11444,3 +11444,59 @@ verus! {
         segment_merges || !run_open
     }
 }
+
+/// Whether the absent
+/// button-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `decompose`: exactly
+/// when the button seat
+/// is seated
+/// ([`is_seated`] holds —
+/// the button lies in
+/// `1..=seat_count`, the
+/// model's
+/// `button \in Seats`),
+/// so no refusal is
+/// raised and the folded
+/// entries are checked
+/// next. Only an
+/// unseated button takes
+/// the `BadSeat` refusal
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// no-refusal decision,
+/// so the decision keys
+/// on the proved
+/// predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// button-refusal branch,
+/// whose negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`button_refusal_is_chosen`],
+/// the sibling over the
+/// same seated half.
+#[cfg(not(dekki_verus))]
+pub const fn button_refusal_absent_is_chosen(button_seated: bool) -> bool {
+    button_seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent button-refusal
+// branch being chosen to exactly a seated button —
+// chosen when the seated half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn button_refusal_absent_is_chosen(button_seated: bool)
+        -> (result: bool)
+        ensures
+            result == button_seated,
+    {
+        button_seated
+    }
+}
