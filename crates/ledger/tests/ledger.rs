@@ -95,9 +95,9 @@ use dekki_ledger::{
     wager_may_be_offered, wager_range, wager_range_absent_is_chosen, wager_range_is_chosen,
     wager_refusal_is_chosen, wager_target_is_legal, winner_bad_seat_refusal_is_chosen,
     winner_duplicate_refusal_is_chosen, winner_ineligible_refusal_is_chosen, winner_is_admissible,
-    winner_is_eligible, winner_refusal_is_chosen, winner_share, winnerless_pot_absent_is_chosen,
-    winnerless_pot_is_refused, winnerless_pot_is_skipped, wrong_seat_count_refusal_is_chosen,
-    zone_is_publicly_visible,
+    winner_is_eligible, winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
+    winnerless_pot_absent_is_chosen, winnerless_pot_is_refused, winnerless_pot_is_skipped,
+    wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
 use proptest::prelude::*;
 
@@ -6895,4 +6895,20 @@ fn winnerless_pot_absent_is_chosen_exactly_when_pot_names_a_winner() {
     // a winnerless pot never does.
     assert!(winnerless_pot_absent_is_chosen(true));
     assert!(!winnerless_pot_absent_is_chosen(false));
+}
+
+#[test]
+fn winner_refusal_absent_is_chosen_exactly_when_winner_is_admissible() {
+    // The Verus contract (#79) pins the
+    // absent winner-refusal branch
+    // being chosen to exactly an
+    // admissible winner. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls in
+    // `credits`: such a winner
+    // proceeds to be counted toward
+    // the split, and an inadmissible
+    // winner never does.
+    assert!(winner_refusal_absent_is_chosen(true));
+    assert!(!winner_refusal_absent_is_chosen(false));
 }

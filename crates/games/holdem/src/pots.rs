@@ -1047,6 +1047,23 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             // earlier branch names; the proved
             // gates make it unreachable, which the
             // debug assertion there pins.
+            // The absent winner-refusal branch is
+            // likewise the Verus-proved
+            // `winner_refusal_absent_is_chosen`
+            // (#79): chosen exactly when the
+            // winner is admissible, and never
+            // otherwise, so proceeding to count
+            // the winner below keys on the proved
+            // predicate rather than the bare
+            // fallthrough after the refusal
+            // branch. In its `else if` the
+            // admissible half is therefore always
+            // true — determined by the refusal
+            // branch above it — so no other
+            // combination reaches it; it is kept
+            // as the proved, named decision, and
+            // the trailing `else` is unreachable
+            // and proceeds defensively.
             let seat_valid = dekki_ledger::seat_number_is_valid(u64::from(seat.0));
             let is_duplicate = seat_valid
                 && dekki_ledger::seat_is_duplicate(crate::count_u64(
@@ -1063,11 +1080,9 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                         .filter(|&eligible| eligible == seat)
                         .count(),
                 ));
-            if dekki_ledger::winner_refusal_is_chosen(dekki_ledger::winner_is_admissible(
-                seat_valid,
-                is_duplicate,
-                is_eligible,
-            )) {
+            let winner_admissible =
+                dekki_ledger::winner_is_admissible(seat_valid, is_duplicate, is_eligible);
+            if dekki_ledger::winner_refusal_is_chosen(winner_admissible) {
                 return Err(
                     if dekki_ledger::winner_bad_seat_refusal_is_chosen(seat_valid) {
                         PotsError::BadSeat(*seat)
@@ -1090,6 +1105,16 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                         );
                         PotsError::IneligibleWinner(*seat)
                     },
+                );
+            } else if dekki_ledger::winner_refusal_absent_is_chosen(winner_admissible) {
+                // Admissible winner: proceed to counting below.
+            } else {
+                // Unreachable: the refusal branch above
+                // determines the admissible half true here.
+                debug_assert!(
+                    false,
+                    "winner refusal branch choice fell through: \
+                     winner_admissible={winner_admissible}"
                 );
             }
             n = dekki_ledger::count_winner(n).ok_or(PotsError::Overflow)?;
