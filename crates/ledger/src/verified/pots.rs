@@ -12565,3 +12565,67 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the absent
+/// live-legal-options-refusal
+/// branch is chosen at the
+/// Hold'em module's
+/// `legal_options` gate:
+/// exactly when the live
+/// legal-options listing is
+/// admissible
+/// ([`live_legal_options_are_admissible`]
+/// holds — the listing is
+/// admissible and the turn
+/// is live), so the seat's
+/// exact options are listed.
+/// Only an inadmissible live
+/// listing is refused
+/// instead, offering the
+/// same empty options. The
+/// Hold'em module calls
+/// this for its production
+/// options-listing decision
+/// inside `legal_options`,
+/// so the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`live_legal_options_refusal_is_chosen`],
+/// the sibling over the
+/// same admissible half,
+/// and follows
+/// [`live_action_refusal_absent_is_chosen`],
+/// its sibling at the
+/// live-action gate.
+#[cfg(not(dekki_verus))]
+pub const fn live_legal_options_refusal_absent_is_chosen(
+    live_legal_options_admissible: bool,
+) -> bool {
+    live_legal_options_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// live-legal-options-refusal branch being chosen to
+// exactly an admissible live legal-options listing
+// — chosen when the admissible half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_legal_options_refusal_absent_is_chosen(
+        live_legal_options_admissible: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == live_legal_options_admissible,
+    {
+        live_legal_options_admissible
+    }
+}
