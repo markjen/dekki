@@ -2534,11 +2534,33 @@ impl Holdem {
             // exactly when the hole hand is not complete,
             // and never otherwise. It sits after the board
             // check above, so a showdown failing several
-            // halves keeps the existing error precedence.
-            if dekki_ledger::hole_hand_refusal_is_chosen(dekki_ledger::hole_hand_is_complete(
-                count_u64(hand.len()),
-            )) {
+            // halves keeps the existing error precedence. The
+            // absent hole-hand-refusal branch is likewise the
+            // Verus-proved
+            // `hole_hand_refusal_absent_is_chosen` (#79):
+            // chosen exactly when the hole hand is complete,
+            // and never otherwise, so converting the hand
+            // below keys on the proved predicate rather than
+            // the bare fallthrough after the refusal branch.
+            // In its `else if` the hole-hand-complete half is
+            // therefore always true — determined by the
+            // refusal branch above it — so no other
+            // combination reaches it; it is kept as the
+            // proved, named decision, and the trailing `else`
+            // is unreachable and proceeds to the conversion
+            // defensively.
+            let hole_hand_complete = dekki_ledger::hole_hand_is_complete(count_u64(hand.len()));
+            if dekki_ledger::hole_hand_refusal_is_chosen(hole_hand_complete) {
                 return Err(Error::IllegalAction);
+            } else if dekki_ledger::hole_hand_refusal_absent_is_chosen(hole_hand_complete) {
+                // Complete hole hand: proceed to conversion below.
+            } else {
+                // Unreachable: the refusal branch above
+                // determines the hole-hand-complete half true here.
+                debug_assert!(
+                    false,
+                    "hole hand refusal branch choice fell through: hole_hand_complete={hole_hand_complete}"
+                );
             }
             let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;
             hole.push((seat, pair));
