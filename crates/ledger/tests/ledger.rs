@@ -53,11 +53,11 @@ use dekki_ledger::{
     excess_return_is_chosen, excess_virtual_return_absent_is_chosen,
     excess_virtual_return_is_chosen, extend_layer_amount, final_run_flush_absent_is_chosen,
     final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
-    fold_refusal_absent_is_chosen, fold_refusal_is_chosen, fold_win_absent_is_chosen,
-    fold_win_is_chosen, fold_win_pot_after_contribution, hand_complete_refusal_is_chosen,
-    hand_is_complete, hand_muck_is_chosen, hand_must_reveal, hand_reveal_is_chosen,
-    has_contribution_level, has_eligible_contender, has_enough_players, has_ranked_contender,
-    has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
+    fold_offer_absent_is_chosen, fold_refusal_absent_is_chosen, fold_refusal_is_chosen,
+    fold_win_absent_is_chosen, fold_win_is_chosen, fold_win_pot_after_contribution,
+    hand_complete_refusal_is_chosen, hand_is_complete, hand_muck_is_chosen, hand_must_reveal,
+    hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
+    has_ranked_contender, has_run_contributor, has_winner, heads_up_blind_seats_is_chosen,
     heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_absent_is_chosen,
     hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_absent_is_chosen,
     hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
@@ -7291,4 +7291,21 @@ fn call_offer_absent_is_chosen_exactly_when_there_is_no_call_amount() {
     assert!(call_offer_absent_is_chosen(None));
     assert!(!call_offer_absent_is_chosen(Some(1)));
     assert!(!call_offer_absent_is_chosen(Some(50)));
+}
+
+#[test]
+fn fold_offer_absent_is_chosen_exactly_when_no_fold_is_offered() {
+    // The Verus contract (#79) pins the
+    // absent fold-offer branch
+    // being chosen to exactly
+    // no fold being offered.
+    // These cases pin the same
+    // answer at the API the
+    // Hold'em module calls in
+    // `legal_actions`: no fold
+    // offered lists no Fold
+    // action, and an offered
+    // fold never does.
+    assert!(fold_offer_absent_is_chosen(false));
+    assert!(!fold_offer_absent_is_chosen(true));
 }

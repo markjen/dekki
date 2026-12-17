@@ -3194,9 +3194,26 @@ impl GameModule for Holdem {
         // `fold_is_offered` (#79): offered exactly when
         // the seat owes chips, the model's
         // `streetBet[p] < currentBet` guard in
-        // `Fold(p)` (`spec/HoldemBetting.tla`).
+        // `Fold(p)` (`spec/HoldemBetting.tla`). The
+        // absent fold-offer branch is likewise the
+        // Verus-proved `fold_offer_absent_is_chosen`
+        // (#79): chosen exactly when the seat does not
+        // owe chips, and never otherwise, so listing no
+        // Fold action keys on the proved predicate
+        // rather than the bare fallthrough after the
+        // offered-fold branch. The trailing `else` is
+        // reached only if the fold is both offered and
+        // not owed, which `fold_is_offered` excludes, so
+        // it is unreachable and likewise lists no Fold
+        // action defensively.
         if dekki_ledger::fold_is_offered(options.fold) {
             actions.push(Action::Fold);
+        } else if dekki_ledger::fold_offer_absent_is_chosen(options.fold) {
+            // No fold offered: no Fold action is listed.
+        } else {
+            // Unreachable: the offered-fold branch above
+            // determines the fold half true here.
+            debug_assert!(false, "fold-offer branch choice fell through");
         }
         // The offered wager is the Verus-proved
         // `wager_is_offered` (#79): offered exactly when

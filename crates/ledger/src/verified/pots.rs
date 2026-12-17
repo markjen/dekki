@@ -13107,3 +13107,57 @@ verus! {
         call_amount.is_none()
     }
 }
+
+/// Whether the absent
+/// fold-offer branch is
+/// chosen in the Hold'em
+/// module's legal-action
+/// listing: exactly when
+/// the seat does not owe
+/// chips (it has matched
+/// the current bet), so no
+/// Fold action is listed.
+/// Only an offered fold
+/// lists the Fold action
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// fold-offer decision
+/// inside `legal_actions`,
+/// so listing no Fold
+/// action keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the offered-fold
+/// branch, whose exact
+/// negation this predicate
+/// carries through. It
+/// complements
+/// [`fold_is_offered`],
+/// the sibling over the
+/// same owes-chips half,
+/// and follows
+/// [`call_offer_absent_is_chosen`],
+/// its sibling in the
+/// legal-action listing.
+#[cfg(not(dekki_verus))]
+pub const fn fold_offer_absent_is_chosen(fold: bool) -> bool {
+    !fold
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent fold-offer branch
+// being chosen to exactly the seat not owing chips —
+// chosen when the owes-chips half fails, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_offer_absent_is_chosen(fold: bool)
+        -> (result: bool)
+        ensures
+            result == !fold,
+    {
+        !fold
+    }
+}
