@@ -894,12 +894,22 @@ impl State {
             // seat listed among the candidates (the
             // needs-action seats), so a folded, all-in,
             // or already-matched seat is never given
-            // the turn.
-            if dekki_ledger::seat_is_candidate(count_u64(
-                candidates
-                    .iter()
-                    .filter(|&candidate| candidate == &seat)
-                    .count(),
+            // the turn. The candidate-seat return
+            // branch itself is likewise the
+            // Verus-proved
+            // `candidate_seat_return_is_chosen` (#79):
+            // chosen exactly when the seat is a
+            // candidate, and never otherwise, so
+            // returning this seat keys on the proved
+            // predicate rather than the bare
+            // candidate flag.
+            if dekki_ledger::candidate_seat_return_is_chosen(dekki_ledger::seat_is_candidate(
+                count_u64(
+                    candidates
+                        .iter()
+                        .filter(|&candidate| candidate == &seat)
+                        .count(),
+                ),
             )) {
                 return Some(seat);
             }
