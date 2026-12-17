@@ -11557,3 +11557,54 @@ verus! {
         entry_admissible
     }
 }
+
+/// Whether the absent
+/// empty-decompose branch
+/// is chosen in the
+/// Hold'em module's
+/// `decompose`: exactly
+/// when a distinct
+/// positive contribution
+/// level remains
+/// ([`has_contribution_level`]
+/// holds), so the
+/// contributions are
+/// sliced into pots. Only
+/// with no level remaining
+/// does the empty result
+/// return instead. The
+/// Hold'em module calls
+/// this for its production
+/// proceed-to-slicing
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the
+/// empty-decompose branch,
+/// whose negation this
+/// predicate carries
+/// through. It complements
+/// [`empty_decompose_is_chosen`],
+/// the sibling over the
+/// same level half.
+#[cfg(not(dekki_verus))]
+pub const fn empty_decompose_absent_is_chosen(has_level: bool) -> bool {
+    has_level
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent empty-decompose
+// branch being chosen to exactly a remaining level —
+// chosen when the level half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn empty_decompose_absent_is_chosen(has_level: bool)
+        -> (result: bool)
+        ensures
+            result == has_level,
+    {
+        has_level
+    }
+}
