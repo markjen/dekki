@@ -1191,8 +1191,16 @@ impl Holdem {
         );
         // Heads-up is the Verus-proved `is_heads_up` (#79):
         // exactly two eligible seats, so the button posts
-        // the small blind instead of the next seat.
-        if dekki_ledger::is_heads_up(count_u64(eligible.len())) {
+        // the small blind instead of the next seat. The
+        // heads-up blind-seats branch itself is likewise
+        // the Verus-proved `heads_up_blind_seats_is_chosen`
+        // (#79): chosen exactly when the hand is heads-up,
+        // and never otherwise, so seating the button as
+        // the small blind keys on the proved predicate
+        // rather than the bare heads-up flag.
+        if dekki_ledger::heads_up_blind_seats_is_chosen(dekki_ledger::is_heads_up(count_u64(
+            eligible.len(),
+        ))) {
             // The big blind is the other eligible seat: distinct
             // from the button by the Verus-proved `seat_is_other`
             // (#79).
