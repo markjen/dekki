@@ -12685,3 +12685,55 @@ verus! {
         seat_count_valid
     }
 }
+
+/// Whether the absent
+/// candidate-seat-return
+/// branch is chosen in the
+/// Hold'em clockwise
+/// next-turn search: exactly
+/// when the seat under
+/// inspection is not a
+/// candidate, so the search
+/// advances clockwise to the
+/// next seat. Only a
+/// candidate seat is
+/// returned instead. The
+/// Hold'em module calls
+/// this for its production
+/// next-turn decision inside
+/// `first_clockwise_from`, so
+/// advancing keys on the
+/// proved predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// return branch, whose
+/// exact negation this
+/// predicate carries
+/// through. It complements
+/// [`candidate_seat_return_is_chosen`],
+/// the sibling over the
+/// same candidate half, and
+/// follows
+/// [`deal_wrong_seat_count_refusal_absent_is_chosen`],
+/// its sibling at the
+/// deal gate.
+#[cfg(not(dekki_verus))]
+pub const fn candidate_seat_return_absent_is_chosen(is_candidate: bool) -> bool {
+    !is_candidate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// candidate-seat-return branch being chosen to
+// exactly a non-candidate seat — chosen when the
+// candidate half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn candidate_seat_return_absent_is_chosen(is_candidate: bool)
+        -> (result: bool)
+        ensures
+            result == !is_candidate,
+    {
+        !is_candidate
+    }
+}

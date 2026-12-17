@@ -947,16 +947,40 @@ impl State {
             // candidate, and never otherwise, so
             // returning this seat keys on the proved
             // predicate rather than the bare
-            // candidate flag.
-            if dekki_ledger::candidate_seat_return_is_chosen(dekki_ledger::seat_is_candidate(
-                count_u64(
-                    candidates
-                        .iter()
-                        .filter(|&candidate| candidate == &seat)
-                        .count(),
-                ),
-            )) {
+            // candidate flag. The absent
+            // candidate-seat-return branch is
+            // likewise the Verus-proved
+            // `candidate_seat_return_absent_is_chosen`
+            // (#79): chosen exactly when the seat
+            // is not a candidate, and never
+            // otherwise, so advancing the search
+            // below keys on the proved predicate
+            // rather than the bare fallthrough
+            // after the return branch. In its
+            // `else if` the candidate half is
+            // therefore always false — determined
+            // by the return branch above it — so
+            // no other combination reaches it; it
+            // is kept as the proved, named
+            // decision, and the trailing `else`
+            // is unreachable and likewise advances
+            // defensively.
+            let is_candidate = dekki_ledger::seat_is_candidate(count_u64(
+                candidates
+                    .iter()
+                    .filter(|&candidate| candidate == &seat)
+                    .count(),
+            ));
+            if dekki_ledger::candidate_seat_return_is_chosen(is_candidate) {
                 return Some(seat);
+            } else if dekki_ledger::candidate_seat_return_absent_is_chosen(is_candidate) {
+                // Non-candidate seat: the search
+                // advances clockwise below.
+            } else {
+                // Unreachable: the return branch above
+                // determines the candidate half false
+                // here.
+                debug_assert!(false, "candidate seat return branch choice fell through");
             }
             seat = self.next_clockwise(seat);
         }
