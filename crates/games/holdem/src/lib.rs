@@ -3080,14 +3080,37 @@ impl GameModule for Holdem {
                 // when no call payment is present, and never
                 // otherwise. It sits after the admission chain
                 // above, so an action failing several halves keeps
-                // the existing error precedence.
+                // the existing error precedence. The absent
+                // call-refusal branch is likewise the
+                // Verus-proved `call_refusal_absent_is_chosen`
+                // (#79): chosen exactly when a call payment is
+                // present, and never otherwise, so paying the
+                // call below keys on the proved predicate
+                // rather than the bare fallthrough after the
+                // refusal branch. In its `else if` the
+                // payment-present half is therefore always true
+                // — determined by the refusal branch above it —
+                // so no other combination reaches it; it is kept
+                // as the proved, named decision, and the trailing
+                // `else` is unreachable and pays the call
+                // defensively.
                 let payment = dekki_ledger::call_payment(
                     next.stacks[i],
                     next.current_bet,
                     next.street_bet[i],
                 );
-                if dekki_ledger::call_refusal_is_chosen(payment.is_some()) {
+                let payment_present = payment.is_some();
+                if dekki_ledger::call_refusal_is_chosen(payment_present) {
                     return Err(Error::IllegalAction);
+                } else if dekki_ledger::call_refusal_absent_is_chosen(payment_present) {
+                    // Payment present: proceed to paying below.
+                } else {
+                    // Unreachable: the refusal branch above
+                    // determines the payment-present half true here.
+                    debug_assert!(
+                        false,
+                        "call refusal branch choice fell through: payment_present={payment_present}"
+                    );
                 }
                 let paid = payment.expect("call payment present past the refusal gate");
                 self.move_to_pot(&mut next, seat, paid)?;
