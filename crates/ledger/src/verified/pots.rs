@@ -11925,3 +11925,55 @@ verus! {
         refund_pot_admissible
     }
 }
+
+/// Whether the absent
+/// check-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `act`: exactly when
+/// the check is free
+/// ([`check_is_free`]
+/// holds — the street
+/// bet has matched the
+/// current bet), so the
+/// check proceeds to be
+/// recorded. Only a
+/// check that is not
+/// free is refused
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// proceed-to-check
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`check_refusal_is_chosen`],
+/// the sibling over the
+/// same free-check half.
+#[cfg(not(dekki_verus))]
+pub const fn check_refusal_absent_is_chosen(check_free: bool) -> bool {
+    check_free
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent check-refusal
+// branch being chosen to exactly a free check — chosen
+// when the free-check half holds, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_refusal_absent_is_chosen(check_free: bool)
+        -> (result: bool)
+        ensures
+            result == check_free,
+    {
+        check_free
+    }
+}
