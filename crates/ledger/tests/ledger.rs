@@ -19,19 +19,20 @@ use dekki_ledger::{
     absent_turn_runout_is_chosen, action_is_admissible, add_credit_amount, aggressor_consistent,
     aggressors_are_consistent, all_in_call_is_admissible, all_in_call_is_chosen,
     all_in_is_admissible, all_in_is_call, all_in_is_offered, all_in_refusal_is_chosen,
-    all_in_wager_is_chosen, automatic_action_is_available, automatic_action_is_unavailable,
-    automatic_check_is_chosen, automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank,
-    betting_is_live, betting_resumes, betting_resumption_is_chosen, betting_turn_is_live,
-    blind_payment, blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable,
-    blinds_are_valid, board_card_count, board_is_complete, board_refusal_is_chosen,
-    burn_card_count, button_deal_is_admissible, button_is_dealable, button_refusal_is_chosen,
-    call_is_offered, call_payment, call_refusal_is_chosen, candidate_seat_return_is_chosen,
-    capped_seat_count, capped_seat_value, card_is_visible_by_reveal_or_default, check_is_free,
-    check_is_offered, check_refusal_is_chosen, chips_conserved,
-    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_is_chosen,
-    configured_button_deal_is_admissible, configured_button_deal_refusal_is_chosen,
-    configured_deal_is_admissible, configured_deal_refusal_is_chosen, conserved_total_after_chips,
-    contender_drop_is_chosen, contender_is_admissible, contender_is_rankable, contributes_to_layer,
+    all_in_runout_is_chosen, all_in_wager_is_chosen, automatic_action_is_available,
+    automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
+    bad_stacks_refusal_is_chosen, best_rank, betting_is_live, betting_resumes,
+    betting_resumption_is_chosen, betting_turn_is_live, blind_payment, blind_raise_consistent,
+    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
+    board_is_complete, board_refusal_is_chosen, burn_card_count, button_deal_is_admissible,
+    button_is_dealable, button_refusal_is_chosen, call_is_offered, call_payment,
+    call_refusal_is_chosen, candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
+    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered, check_refusal_is_chosen,
+    chips_conserved, config_invalid_blinds_refusal_is_chosen, config_is_valid,
+    config_refusal_is_chosen, configured_button_deal_is_admissible,
+    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
+    configured_deal_refusal_is_chosen, conserved_total_after_chips, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contributes_to_layer,
     contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposition_is_chosen, dead_button_refusal_is_chosen,
@@ -6544,4 +6545,20 @@ fn turn_advance_is_chosen_exactly_when_the_street_is_not_ready() {
     // ready street never does.
     assert!(turn_advance_is_chosen(false));
     assert!(!turn_advance_is_chosen(true));
+}
+
+#[test]
+fn all_in_runout_is_chosen_exactly_when_betting_does_not_resume() {
+    // The Verus contract (#79) pins the
+    // all-in runout branch being chosen
+    // to exactly betting not resuming
+    // on the new street. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls when a
+    // street closes: a street no seat
+    // can act on runs out at once, and
+    // a street where betting resumes
+    // never does.
+    assert!(all_in_runout_is_chosen(false));
+    assert!(!all_in_runout_is_chosen(true));
 }

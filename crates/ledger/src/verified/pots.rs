@@ -10724,3 +10724,53 @@ verus! {
         !is_street_ready
     }
 }
+
+/// Whether the all-in
+/// runout branch is chosen
+/// when a Hold'em street
+/// closes onto the next
+/// street: exactly when
+/// betting does not resume
+/// there, so the new street
+/// closes at once and the
+/// board runs out without
+/// further action. When
+/// betting resumes, the
+/// branch is never chosen
+/// and the turn is seated
+/// instead. The Hold'em
+/// module calls this for
+/// its production runout
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the
+/// betting-resumption
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`betting_resumption_is_chosen`],
+/// the sibling over the
+/// same betting-resumes
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn all_in_runout_is_chosen(resumes: bool) -> bool {
+    !resumes
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the all-in runout branch being
+// chosen to exactly betting not resuming — chosen when
+// the betting-resumes half fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_runout_is_chosen(resumes: bool)
+        -> (result: bool)
+        ensures
+            result == !resumes,
+    {
+        !resumes
+    }
+}
