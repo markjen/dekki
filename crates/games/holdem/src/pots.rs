@@ -256,11 +256,35 @@ pub fn decompose(
     // the folded entries below, so a
     // decomposition failing several halves
     // keeps the existing error precedence.
-    if dekki_ledger::button_refusal_is_chosen(dekki_ledger::is_seated(
-        u64::from(button.0),
-        u64::from(seat_count),
-    )) {
+    // The absent button-refusal branch is
+    // likewise the Verus-proved
+    // `button_refusal_absent_is_chosen`
+    // (#79): chosen exactly when the button
+    // seat is seated, and never otherwise,
+    // so proceeding to the folded entries
+    // keys on the proved predicate rather
+    // than the bare fallthrough after the
+    // button-refusal branch. In its
+    // `else if` the seated half is
+    // therefore always true — determined
+    // by the refusal branch above it — so
+    // no other combination reaches it; it
+    // is kept as the proved, named
+    // decision, and the trailing `else`
+    // is unreachable and proceeds
+    // defensively.
+    let button_seated = dekki_ledger::is_seated(u64::from(button.0), u64::from(seat_count));
+    if dekki_ledger::button_refusal_is_chosen(button_seated) {
         return Err(PotsError::BadSeat(button));
+    } else if dekki_ledger::button_refusal_absent_is_chosen(button_seated) {
+        // Seated button: no refusal, proceed to folded entries.
+    } else {
+        // Unreachable: the button-refusal branch above
+        // determines the seated half true here.
+        debug_assert!(
+            false,
+            "button refusal branch choice fell through: button_seated={button_seated}"
+        );
     }
     let mut folded_set: BTreeSet<Seat> = BTreeSet::new();
     for &seat in folded {
