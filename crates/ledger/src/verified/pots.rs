@@ -10253,3 +10253,53 @@ verus! {
         resumes
     }
 }
+
+/// Whether the river
+/// aggressor recording
+/// branch is chosen in
+/// the Hold'em module's
+/// wager application:
+/// exactly when the wager
+/// is on the river, so
+/// the seat is recorded
+/// as the river aggressor
+/// for the showdown
+/// reveal order. When
+/// the wager is on an
+/// earlier street, the
+/// branch is never chosen
+/// and the river
+/// aggressor stays
+/// exactly as before.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// river-aggressor
+/// recording decision, so
+/// the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare street-is-river
+/// flag, whose acceptance
+/// this predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn river_aggressor_record_is_chosen(is_river: bool) -> bool {
+    is_river
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the river-aggressor recording
+// branch being chosen to exactly the wager being on the
+// river — chosen when the street-is-river half holds, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn river_aggressor_record_is_chosen(is_river: bool)
+        -> (result: bool)
+        ensures
+            result == is_river,
+    {
+        is_river
+    }
+}

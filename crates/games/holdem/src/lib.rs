@@ -1963,7 +1963,16 @@ impl Holdem {
         // the Verus-proved `street_is_river` (#79), the
         // river-street predicate the street close below
         // also keys on, so the two checks cannot drift.
-        if dekki_ledger::street_is_river(state.street == Street::River) {
+        // The river-aggressor recording branch itself is
+        // likewise the Verus-proved
+        // `river_aggressor_record_is_chosen` (#79): chosen
+        // exactly when the wager is on the river, and
+        // never otherwise, so recording the river
+        // aggressor keys on the proved predicate rather
+        // than the bare street-is-river flag.
+        if dekki_ledger::river_aggressor_record_is_chosen(dekki_ledger::street_is_river(
+            state.street == Street::River,
+        )) {
             state.river_aggressor = Some(seat);
         }
     }
