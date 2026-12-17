@@ -189,11 +189,23 @@ impl Config {
         // The outer refusal decision itself is the
         // Verus-proved `config_refusal_is_chosen`
         // (#79): chosen exactly when the config is
-        // not valid, and never otherwise.
-        if dekki_ledger::config_refusal_is_chosen(dekki_ledger::config_is_valid(
-            blinds_ok,
-            starting_stack_ok,
-        )) {
+        // not valid, and never otherwise. The absent
+        // config-refusal branch is likewise the
+        // Verus-proved
+        // `config_refusal_absent_is_chosen` (#79):
+        // chosen exactly when the config is valid,
+        // and never otherwise, so validation
+        // succeeding below keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the refusal branch. In its `else if`
+        // the valid half is therefore always true —
+        // determined by the refusal branch above it —
+        // so no other combination reaches it; it is
+        // kept as the proved, named decision, and
+        // the trailing `else` is unreachable and
+        // likewise succeeds defensively.
+        let config_valid = dekki_ledger::config_is_valid(blinds_ok, starting_stack_ok);
+        if dekki_ledger::config_refusal_is_chosen(config_valid) {
             return Err(
                 if dekki_ledger::config_invalid_blinds_refusal_is_chosen(blinds_ok) {
                     Error::InvalidBlinds
@@ -207,6 +219,12 @@ impl Config {
                     Error::InvalidStartingStack
                 },
             );
+        } else if dekki_ledger::config_refusal_absent_is_chosen(config_valid) {
+            // Valid config: validation succeeds below.
+        } else {
+            // Unreachable: the refusal branch above
+            // determines the valid half true here.
+            debug_assert!(false, "config refusal branch choice fell through");
         }
         Ok(())
     }

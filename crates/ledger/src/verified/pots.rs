@@ -12319,3 +12319,62 @@ verus! {
         is_admissible
     }
 }
+
+/// Whether the absent
+/// config-refusal branch
+/// is chosen at the
+/// Hold'em module's
+/// `Config::validate`
+/// outer gate: exactly
+/// when the config is
+/// valid
+/// ([`config_is_valid`]
+/// holds — the blinds and
+/// the starting stack are
+/// both valid), so
+/// validation succeeds.
+/// Only an invalid config
+/// is refused instead.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// validation-succeeds
+/// decision inside
+/// `Config::validate`, so
+/// the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`config_refusal_is_chosen`],
+/// the sibling over the
+/// same valid half, and
+/// follows
+/// [`all_in_refusal_absent_is_chosen`],
+/// its sibling in the
+/// all-in arm.
+#[cfg(not(dekki_verus))]
+pub const fn config_refusal_absent_is_chosen(config_valid: bool) -> bool {
+    config_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent config-refusal
+// branch being chosen to exactly a valid config
+// — chosen when the valid half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn config_refusal_absent_is_chosen(config_valid: bool)
+        -> (result: bool)
+        ensures
+            result == config_valid,
+    {
+        config_valid
+    }
+}
