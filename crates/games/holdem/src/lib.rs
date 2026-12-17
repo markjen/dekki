@@ -1599,8 +1599,16 @@ impl Holdem {
         };
         state.turn = state.first_clockwise_from(first, &state.needs_action());
         // An absent turn is the Verus-proved `turn_is_absent`
-        // (#79): no seat needs action, so nobody can act.
-        if dekki_ledger::turn_is_absent(state.turn.map(|turn| u64::from(turn.0))) {
+        // (#79): no seat needs action, so nobody can act. The
+        // absent-turn runout branch itself is likewise the
+        // Verus-proved `absent_turn_runout_is_chosen` (#79):
+        // chosen exactly when the turn is absent, and never
+        // otherwise, so running the hand out at once keys on
+        // the proved predicate rather than the bare
+        // absent-turn flag.
+        if dekki_ledger::absent_turn_runout_is_chosen(dekki_ledger::turn_is_absent(
+            state.turn.map(|turn| u64::from(turn.0)),
+        )) {
             // Everyone is all-in from the blinds: run the hand out at once.
             self.close_streets(&mut state, &mut cards, &mut events)?;
         }
