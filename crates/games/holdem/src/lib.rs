@@ -3041,12 +3041,31 @@ impl GameModule for Holdem {
                 // when the check is not free, and never otherwise.
                 // It sits after the admission chain above, so an
                 // action failing several halves keeps the existing
-                // error precedence.
-                if dekki_ledger::check_refusal_is_chosen(dekki_ledger::check_is_free(
-                    next.street_bet[i],
-                    next.current_bet,
-                )) {
+                // error precedence. The absent check-refusal
+                // branch is likewise the Verus-proved
+                // `check_refusal_absent_is_chosen` (#79): chosen
+                // exactly when the check is free, and never
+                // otherwise, so recording the check below keys on
+                // the proved predicate rather than the bare
+                // fallthrough after the refusal branch. In its
+                // `else if` the free-check half is therefore
+                // always true — determined by the refusal branch
+                // above it — so no other combination reaches it;
+                // it is kept as the proved, named decision, and
+                // the trailing `else` is unreachable and records
+                // the check defensively.
+                let check_free = dekki_ledger::check_is_free(next.street_bet[i], next.current_bet);
+                if dekki_ledger::check_refusal_is_chosen(check_free) {
                     return Err(Error::IllegalAction);
+                } else if dekki_ledger::check_refusal_absent_is_chosen(check_free) {
+                    // Free check: proceed to recording below.
+                } else {
+                    // Unreachable: the refusal branch above
+                    // determines the free-check half true here.
+                    debug_assert!(
+                        false,
+                        "check refusal branch choice fell through: check_free={check_free}"
+                    );
                 }
                 next.last_acted_bet[i] = Some(next.street_bet[i]);
                 events.push(Event::Checked { seat });
