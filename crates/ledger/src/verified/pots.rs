@@ -11122,3 +11122,56 @@ verus! {
         !has_hole_entry
     }
 }
+
+/// Whether the absent
+/// ranked-seat reveal
+/// branch is chosen in
+/// show order: exactly
+/// when no rank entry is
+/// present for the seat,
+/// so the seat is passed
+/// over without a
+/// reveal/muck decision.
+/// When an entry is
+/// present, the branch is
+/// never chosen and the
+/// reveal/muck decision
+/// proceeds instead. The
+/// Hold'em module calls
+/// this for its
+/// production show-order
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the ranked-seat
+/// reveal branch, whose
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`ranked_seat_reveal_is_chosen`],
+/// the sibling over the
+/// same rank-entry
+/// presence half.
+#[cfg(not(dekki_verus))]
+pub const fn ranked_seat_reveal_absent_is_chosen(has_rank_entry: bool) -> bool {
+    !has_rank_entry
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent ranked-seat reveal
+// branch being chosen to exactly no rank entry being
+// present — chosen when the rank-entry presence half
+// fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn ranked_seat_reveal_absent_is_chosen(has_rank_entry: bool)
+        -> (result: bool)
+        ensures
+            result == !has_rank_entry,
+    {
+        !has_rank_entry
+    }
+}

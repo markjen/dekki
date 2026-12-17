@@ -337,7 +337,25 @@ pub fn evaluate_showdown(
         // predicate rather than the bare presence
         // of the rank entry, and a seat with no
         // entry is passed over exactly as before.
-        if dekki_ledger::ranked_seat_reveal_is_chosen(rank.is_some()) {
+        // The absent ranked-seat reveal branch is
+        // likewise the Verus-proved
+        // `ranked_seat_reveal_absent_is_chosen`
+        // (#79): chosen exactly when no rank entry
+        // is present for the seat, and never
+        // otherwise, so passing the seat over
+        // without a reveal/muck decision keys on
+        // the proved predicate rather than the
+        // bare fallthrough after the ranked-seat
+        // reveal branch. In its `else if` the
+        // rank-entry presence half is therefore
+        // always false — determined by the
+        // ranked-seat reveal branch above it — so
+        // no other combination reaches it; it is
+        // kept as the proved, named decision, and
+        // the trailing `else` is unreachable and
+        // passes the seat over defensively.
+        let has_rank_entry = rank.is_some();
+        if dekki_ledger::ranked_seat_reveal_is_chosen(has_rank_entry) {
             let rank = rank.expect("ranked-seat reveal chosen exactly when rank entry present");
             // The reveal decision is the Verus-proved
             // `hand_must_reveal` (#79): the mucking rule in
@@ -372,6 +390,16 @@ pub fn evaluate_showdown(
             } else if dekki_ledger::hand_muck_is_chosen(must_reveal) {
                 mucked.push(seat);
             }
+        } else if dekki_ledger::ranked_seat_reveal_absent_is_chosen(has_rank_entry) {
+            // No rank entry: seat passed over, no reveal/muck decision.
+        } else {
+            // Unreachable: the ranked-seat reveal branch above
+            // determines the rank-entry presence half false here.
+            debug_assert!(
+                false,
+                "ranked-seat reveal branch choice fell through: \
+                 has_rank_entry={has_rank_entry}"
+            );
         }
     }
 
