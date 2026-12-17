@@ -13387,3 +13387,55 @@ verus! {
         admissible && has_hole_cards
     }
 }
+
+/// Whether the absent
+/// show-seat-drop branch is
+/// chosen in the Hold'em
+/// module's
+/// `evaluate_showdown`:
+/// exactly when the seat in
+/// show order is ranked, so
+/// it proceeds to the
+/// reveal/muck decision
+/// instead of being dropped.
+/// A seat with no ranked
+/// entry is dropped instead.
+/// The Hold'em module calls
+/// this for its production
+/// show-seat-drop decision
+/// inside `evaluate_showdown`,
+/// so proceeding to the
+/// reveal/muck decision keys
+/// on the proved predicate
+/// directly rather than the
+/// bare fallthrough after the
+/// show-seat-drop branch,
+/// whose exact negation this
+/// predicate carries through.
+/// It complements
+/// [`show_seat_drop_is_chosen`],
+/// the sibling over the same
+/// ranked half, and follows
+/// [`contender_drop_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn show_seat_drop_absent_is_chosen(is_ranked: bool) -> bool {
+    is_ranked
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent show-seat-drop
+// branch being chosen to exactly a ranked seat in show
+// order — chosen when the ranked half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn show_seat_drop_absent_is_chosen(is_ranked: bool)
+        -> (result: bool)
+        ensures
+            result == is_ranked,
+    {
+        is_ranked
+    }
+}

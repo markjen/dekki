@@ -93,8 +93,9 @@ use dekki_ledger::{
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
     seat_owes_chips, segment_merges_into_run, segment_starts_new_run_absent_is_chosen,
     segment_starts_new_run_is_chosen, show_order_is_complete, show_order_scan_is_chosen,
-    show_seat_drop_is_chosen, showdown_complete_contender_reveal_is_consistent,
-    showdown_contender_reveal_is_consistent, showdown_is_all_in, showdown_reveal_is_consistent,
+    show_seat_drop_absent_is_chosen, show_seat_drop_is_chosen,
+    showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
+    showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
@@ -7384,4 +7385,21 @@ fn contender_drop_absent_is_chosen_exactly_when_rankable() {
     assert!(!contender_drop_absent_is_chosen(true, false));
     assert!(!contender_drop_absent_is_chosen(false, true));
     assert!(!contender_drop_absent_is_chosen(false, false));
+}
+
+#[test]
+fn show_seat_drop_absent_is_chosen_exactly_when_ranked() {
+    // The Verus contract (#79) pins the
+    // absent show-seat-drop branch
+    // being chosen to exactly a
+    // ranked seat in show order.
+    // These cases pin the same
+    // answer at the API the
+    // Hold'em module calls in
+    // `evaluate_showdown`: a
+    // ranked seat proceeds to the
+    // reveal/muck decision, and
+    // an unranked seat never does.
+    assert!(show_seat_drop_absent_is_chosen(true));
+    assert!(!show_seat_drop_absent_is_chosen(false));
 }

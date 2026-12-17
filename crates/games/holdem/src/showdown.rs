@@ -364,87 +364,109 @@ pub fn evaluate_showdown(
         // otherwise, so the drop keys on the proved
         // predicate rather than the bare negation of
         // `seat_is_ranked`.
-        if dekki_ledger::show_seat_drop_is_chosen(dekki_ledger::seat_is_ranked(crate::count_u64(
-            ranked.iter().filter(|(holder, _)| *holder == seat).count(),
-        ))) {
-            continue;
-        }
-        let rank = ranked
-            .iter()
-            .find(|(holder, _)| *holder == seat)
-            .map(|(_, rank)| *rank);
-        // The ranked-entry reveal decision itself is
+        // The absent show-seat-drop branch is likewise
         // the Verus-proved
-        // `ranked_seat_reveal_is_chosen` (#79):
-        // chosen exactly when a rank entry is
-        // present for the seat in show order, and
-        // never otherwise, so proceeding to the
+        // `show_seat_drop_absent_is_chosen` (#79): chosen
+        // exactly when the seat in show order is ranked,
+        // and never otherwise, so proceeding to the
         // reveal/muck decision keys on the proved
-        // predicate rather than the bare presence
-        // of the rank entry, and a seat with no
-        // entry is passed over exactly as before.
-        // The absent ranked-seat reveal branch is
-        // likewise the Verus-proved
-        // `ranked_seat_reveal_absent_is_chosen`
-        // (#79): chosen exactly when no rank entry
-        // is present for the seat, and never
-        // otherwise, so passing the seat over
-        // without a reveal/muck decision keys on
-        // the proved predicate rather than the
-        // bare fallthrough after the ranked-seat
-        // reveal branch. In its `else if` the
-        // rank-entry presence half is therefore
-        // always false — determined by the
-        // ranked-seat reveal branch above it — so
-        // no other combination reaches it; it is
-        // kept as the proved, named decision, and
-        // the trailing `else` is unreachable and
+        // predicate rather than the bare fallthrough
+        // after the show-seat-drop branch. The trailing
+        // `else` is reached only if the seat both is and
+        // is not ranked, which `show_seat_drop_is_chosen`
+        // excludes, so it is unreachable and likewise
         // passes the seat over defensively.
-        let has_rank_entry = rank.is_some();
-        if dekki_ledger::ranked_seat_reveal_is_chosen(has_rank_entry) {
-            let rank = rank.expect("ranked-seat reveal chosen exactly when rank entry present");
-            // The reveal decision is the Verus-proved
-            // `hand_must_reveal` (#79): the mucking rule in
-            // `docs/rules/holdem.md` §5 — all-in reveals every
-            // contender, otherwise a contender reveals exactly
-            // when first to show or beating/tying the best hand
-            // shown so far, and a strictly worse hand mucks hidden.
-            // The muck decision itself is likewise the
-            // Verus-proved `hand_muck_is_chosen` (#79): chosen
-            // exactly when the hand need not reveal, and never
-            // otherwise, so the muck keys on the proved
-            // predicate rather than the bare trailing `else` of
-            // `hand_must_reveal`.
-            let must_reveal =
-                dekki_ledger::hand_must_reveal(all_in, u64::from(rank.raw()), best_shown);
-            // The reveal decision itself is likewise the
-            // Verus-proved `hand_reveal_is_chosen` (#79):
-            // chosen exactly when the hand must reveal,
-            // and never otherwise, so showing the seat
-            // keys on the proved predicate rather than
-            // the bare `must_reveal` flag, mirroring the
-            // muck complement below.
-            if dekki_ledger::hand_reveal_is_chosen(must_reveal) {
-                shown.push(seat);
-                // The best-shown update is the Verus-proved
-                // `best_rank` (#79): each revealed hand folds
-                // into the running maximum, so the bar a later
-                // contender must beat or tie is the best hand
-                // shown so far — not the first or last shown —
-                // exactly as the inline max kept it.
-                best_shown = dekki_ledger::best_rank(best_shown, Some(u64::from(rank.raw())));
-            } else if dekki_ledger::hand_muck_is_chosen(must_reveal) {
-                mucked.push(seat);
+        let is_ranked = dekki_ledger::seat_is_ranked(crate::count_u64(
+            ranked.iter().filter(|(holder, _)| *holder == seat).count(),
+        ));
+        if dekki_ledger::show_seat_drop_is_chosen(is_ranked) {
+            continue;
+        } else if dekki_ledger::show_seat_drop_absent_is_chosen(is_ranked) {
+            let rank = ranked
+                .iter()
+                .find(|(holder, _)| *holder == seat)
+                .map(|(_, rank)| *rank);
+            // The ranked-entry reveal decision itself is
+            // the Verus-proved
+            // `ranked_seat_reveal_is_chosen` (#79):
+            // chosen exactly when a rank entry is
+            // present for the seat in show order, and
+            // never otherwise, so proceeding to the
+            // reveal/muck decision keys on the proved
+            // predicate rather than the bare presence
+            // of the rank entry, and a seat with no
+            // entry is passed over exactly as before.
+            // The absent ranked-seat reveal branch is
+            // likewise the Verus-proved
+            // `ranked_seat_reveal_absent_is_chosen`
+            // (#79): chosen exactly when no rank entry
+            // is present for the seat, and never
+            // otherwise, so passing the seat over
+            // without a reveal/muck decision keys on
+            // the proved predicate rather than the
+            // bare fallthrough after the ranked-seat
+            // reveal branch. In its `else if` the
+            // rank-entry presence half is therefore
+            // always false — determined by the
+            // ranked-seat reveal branch above it — so
+            // no other combination reaches it; it is
+            // kept as the proved, named decision, and
+            // the trailing `else` is unreachable and
+            // passes the seat over defensively.
+            let has_rank_entry = rank.is_some();
+            if dekki_ledger::ranked_seat_reveal_is_chosen(has_rank_entry) {
+                let rank = rank.expect("ranked-seat reveal chosen exactly when rank entry present");
+                // The reveal decision is the Verus-proved
+                // `hand_must_reveal` (#79): the mucking rule in
+                // `docs/rules/holdem.md` §5 — all-in reveals every
+                // contender, otherwise a contender reveals exactly
+                // when first to show or beating/tying the best hand
+                // shown so far, and a strictly worse hand mucks hidden.
+                // The muck decision itself is likewise the
+                // Verus-proved `hand_muck_is_chosen` (#79): chosen
+                // exactly when the hand need not reveal, and never
+                // otherwise, so the muck keys on the proved
+                // predicate rather than the bare trailing `else` of
+                // `hand_must_reveal`.
+                let must_reveal =
+                    dekki_ledger::hand_must_reveal(all_in, u64::from(rank.raw()), best_shown);
+                // The reveal decision itself is likewise the
+                // Verus-proved `hand_reveal_is_chosen` (#79):
+                // chosen exactly when the hand must reveal,
+                // and never otherwise, so showing the seat
+                // keys on the proved predicate rather than
+                // the bare `must_reveal` flag, mirroring the
+                // muck complement below.
+                if dekki_ledger::hand_reveal_is_chosen(must_reveal) {
+                    shown.push(seat);
+                    // The best-shown update is the Verus-proved
+                    // `best_rank` (#79): each revealed hand folds
+                    // into the running maximum, so the bar a later
+                    // contender must beat or tie is the best hand
+                    // shown so far — not the first or last shown —
+                    // exactly as the inline max kept it.
+                    best_shown = dekki_ledger::best_rank(best_shown, Some(u64::from(rank.raw())));
+                } else if dekki_ledger::hand_muck_is_chosen(must_reveal) {
+                    mucked.push(seat);
+                }
+            } else if dekki_ledger::ranked_seat_reveal_absent_is_chosen(has_rank_entry) {
+                // No rank entry: seat passed over, no reveal/muck decision.
+            } else {
+                // Unreachable: the ranked-seat reveal branch above
+                // determines the rank-entry presence half false here.
+                debug_assert!(
+                    false,
+                    "ranked-seat reveal branch choice fell through: \
+                     has_rank_entry={has_rank_entry}"
+                );
             }
-        } else if dekki_ledger::ranked_seat_reveal_absent_is_chosen(has_rank_entry) {
-            // No rank entry: seat passed over, no reveal/muck decision.
         } else {
-            // Unreachable: the ranked-seat reveal branch above
-            // determines the rank-entry presence half false here.
+            // Unreachable: the show-seat-drop branch above
+            // determines the ranked half true here.
             debug_assert!(
                 false,
-                "ranked-seat reveal branch choice fell through: \
-                 has_rank_entry={has_rank_entry}"
+                "show-seat-drop branch choice fell through: \
+                 is_ranked={is_ranked}"
             );
         }
     }
