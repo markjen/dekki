@@ -804,8 +804,26 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         // predicate rather than the bare presence
         // of `refund_to`, and a pot with no refund
         // seat proceeds to winner validation and
-        // splitting exactly as before.
-        if dekki_ledger::refund_credit_is_chosen(pot.refund_to.is_some()) {
+        // splitting exactly as before. The absent
+        // refund-credit branch is likewise the
+        // Verus-proved
+        // `refund_credit_absent_is_chosen` (#79):
+        // chosen exactly when the pot names no
+        // refund seat, and never otherwise, so
+        // proceeding to winner validation and
+        // splitting below keys on the proved
+        // predicate rather than the bare
+        // fallthrough after the refund-credit
+        // branch. In its `else if` the
+        // has-refund-seat half is therefore always
+        // false — determined by the refund-credit
+        // branch above it — so no other
+        // combination reaches it; it is kept as
+        // the proved, named decision, and the
+        // trailing `else` is unreachable and
+        // proceeds defensively.
+        let has_refund_seat = pot.refund_to.is_some();
+        if dekki_ledger::refund_credit_is_chosen(has_refund_seat) {
             let seat = pot
                 .refund_to
                 .expect("refund credit chosen exactly when refund seat present");
@@ -871,6 +889,18 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
             }
             add_credit(&mut totals, seat, pot.amount)?;
             continue;
+        } else if dekki_ledger::refund_credit_absent_is_chosen(has_refund_seat) {
+            // No refund seat: proceed to winner
+            // validation and splitting below.
+        } else {
+            // Unreachable: the refund-credit branch
+            // above determines the has-refund-seat
+            // half false here.
+            debug_assert!(
+                false,
+                "refund credit branch choice fell through: \
+                 has_refund_seat={has_refund_seat}"
+            );
         }
         // The same Verus-proved `has_winner` (#79): with no
         // winner there is nobody to split the pot among.

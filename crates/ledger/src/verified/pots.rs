@@ -11656,3 +11656,55 @@ verus! {
         holds_chips
     }
 }
+
+/// Whether the absent
+/// refund-credit branch
+/// is chosen in the
+/// Hold'em module's
+/// `credits`: exactly
+/// when the pot names
+/// no refund seat
+/// (`refund_to` absent),
+/// so the pot proceeds
+/// to winner validation
+/// and splitting. Only
+/// with a refund seat
+/// named is that seat
+/// credited instead. The
+/// Hold'em module calls
+/// this for its
+/// production
+/// proceed-to-winners
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refund-credit
+/// branch, whose negation
+/// this predicate carries
+/// through. It complements
+/// [`refund_credit_is_chosen`],
+/// the sibling over the
+/// same has-refund-seat
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn refund_credit_absent_is_chosen(has_refund_seat: bool) -> bool {
+    !has_refund_seat
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent refund-credit
+// branch being chosen to exactly no refund seat being
+// named — chosen when the has-refund-seat half does not
+// hold, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn refund_credit_absent_is_chosen(has_refund_seat: bool)
+        -> (result: bool)
+        ensures
+            result == !has_refund_seat,
+    {
+        !has_refund_seat
+    }
+}
