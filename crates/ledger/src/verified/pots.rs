@@ -12791,3 +12791,52 @@ verus! {
         !is_listed_eligible
     }
 }
+
+/// Whether the absent
+/// absent-turn-runout branch
+/// is chosen at the Hold'em
+/// deal: exactly when the
+/// turn is not absent, so a
+/// seat holds the turn and
+/// betting proceeds with
+/// that seat. Only an absent
+/// turn runs the hand out at
+/// once instead. The Hold'em
+/// module calls this for its
+/// production deal decision
+/// inside `deal_with_button`,
+/// so proceeding to betting
+/// keys on the proved
+/// predicate directly rather
+/// than the bare fallthrough
+/// after the runout branch,
+/// whose exact negation this
+/// predicate carries
+/// through. It complements
+/// [`absent_turn_runout_is_chosen`],
+/// the sibling over the same
+/// absent half, and follows
+/// [`listed_eligible_seat_return_absent_is_chosen`],
+/// its sibling in the
+/// clockwise next-eligible
+/// search.
+#[cfg(not(dekki_verus))]
+pub const fn absent_turn_runout_absent_is_chosen(is_absent: bool) -> bool {
+    !is_absent
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// absent-turn-runout branch being chosen to exactly a
+// turn that is not absent — chosen when the absent half
+// fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn absent_turn_runout_absent_is_chosen(is_absent: bool)
+        -> (result: bool)
+        ensures
+            result == !is_absent,
+    {
+        !is_absent
+    }
+}

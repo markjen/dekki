@@ -1786,12 +1786,30 @@ impl Holdem {
         // chosen exactly when the turn is absent, and never
         // otherwise, so running the hand out at once keys on
         // the proved predicate rather than the bare
-        // absent-turn flag.
-        if dekki_ledger::absent_turn_runout_is_chosen(dekki_ledger::turn_is_absent(
-            state.turn.map(|turn| u64::from(turn.0)),
-        )) {
+        // absent-turn flag. The absent absent-turn-runout
+        // branch is likewise the Verus-proved
+        // `absent_turn_runout_absent_is_chosen` (#79): chosen
+        // exactly when the turn is not absent, and never
+        // otherwise, so proceeding to betting with the seat
+        // holding the turn keys on the proved predicate
+        // rather than the bare fallthrough after the runout
+        // branch. In its `else if` the absent half is
+        // therefore always false — determined by the runout
+        // branch above it — so no other combination reaches
+        // it; it is kept as the proved, named decision, and
+        // the trailing `else` is unreachable and likewise
+        // proceeds to betting defensively.
+        let is_absent = dekki_ledger::turn_is_absent(state.turn.map(|turn| u64::from(turn.0)));
+        if dekki_ledger::absent_turn_runout_is_chosen(is_absent) {
             // Everyone is all-in from the blinds: run the hand out at once.
             self.close_streets(&mut state, &mut cards, &mut events)?;
+        } else if dekki_ledger::absent_turn_runout_absent_is_chosen(is_absent) {
+            // A seat holds the turn: betting proceeds with
+            // that seat below.
+        } else {
+            // Unreachable: the runout branch above
+            // determines the absent half false here.
+            debug_assert!(false, "absent turn runout branch choice fell through");
         }
         Ok(Dealt {
             transition: Transition {
