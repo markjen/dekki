@@ -11329,3 +11329,59 @@ verus! {
         !run_is_open
     }
 }
+
+/// Whether the absent
+/// new-run branch is
+/// chosen in the Hold'em
+/// module's `decompose`:
+/// exactly when the
+/// segment merges into
+/// the open run
+/// ([`segment_merges_into_run`]
+/// holds), so no flush
+/// or reset happens and
+/// the run continues.
+/// When the segment does
+/// not merge, the absent
+/// branch is never chosen
+/// and the open run is
+/// flushed (when open)
+/// and reset instead. The
+/// Hold'em module calls
+/// this for its
+/// production
+/// merge-into-run
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the new-run
+/// branch, whose
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`segment_starts_new_run_is_chosen`],
+/// the sibling over the
+/// same merges half.
+#[cfg(not(dekki_verus))]
+pub const fn segment_starts_new_run_absent_is_chosen(segment_merges: bool) -> bool {
+    segment_merges
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent new-run branch
+// being chosen to exactly the segment merging into the
+// open run — chosen when the merges half holds, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn segment_starts_new_run_absent_is_chosen(segment_merges: bool)
+        -> (result: bool)
+        ensures
+            result == segment_merges,
+    {
+        segment_merges
+    }
+}

@@ -445,6 +445,21 @@ pub fn decompose(
         // so flushing/resetting the run below keys on the
         // proved predicate rather than the bare negation
         // of `segment_merges_into_run`.
+        // The absent new-run branch is likewise the
+        // Verus-proved
+        // `segment_starts_new_run_absent_is_chosen`
+        // (#79): chosen exactly when the segment
+        // merges into the open run, and never
+        // otherwise, so leaving the run unflushed
+        // and unreset keys on the proved predicate
+        // rather than the bare fallthrough after
+        // the new-run branch. In its `else if` the
+        // merges half is therefore always true —
+        // determined by the new-run branch above
+        // it — so no other combination reaches it;
+        // it is kept as the proved, named decision,
+        // and the trailing `else` is unreachable and
+        // leaves the run unchanged defensively.
         if dekki_ledger::segment_starts_new_run_is_chosen(segment_merges) {
             // Both halves together are the Verus-proved
             // `open_run_is_flushed` (#79): the previous
@@ -467,6 +482,15 @@ pub fn decompose(
             }
             run_amount = 0;
             run_contributors = contributors;
+        } else if dekki_ledger::segment_starts_new_run_absent_is_chosen(segment_merges) {
+            // Merging segment: run left open, no flush or reset.
+        } else {
+            // Unreachable: the new-run branch above
+            // determines the merges half true here.
+            debug_assert!(
+                false,
+                "new-run branch choice fell through: segment_merges={segment_merges}"
+            );
         }
         // The contributor count is the fold of the Verus-proved
         // `count_contributor` (#79) over every seat at this level:
