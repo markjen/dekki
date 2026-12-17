@@ -2207,14 +2207,38 @@ impl Holdem {
             // never otherwise, so seating the turn keys
             // on the proved predicate rather than the
             // bare betting-resumes flag.
-            if dekki_ledger::betting_resumption_is_chosen(dekki_ledger::betting_resumes(count_u64(
-                state.can_act().len(),
-            ))) {
+            // The all-in runout branch is likewise the
+            // Verus-proved `all_in_runout_is_chosen`
+            // (#79): chosen exactly when betting does
+            // not resume on the new street, and never
+            // otherwise, so running the board out keys
+            // on the proved predicate rather than the
+            // bare fallthrough after the
+            // betting-resumption branch. In its
+            // `else if` the betting-resumes half is
+            // therefore always false — fixed by the
+            // betting-resumption branch above it — so
+            // no other combination reaches it; it is
+            // kept as the proved, named decision, and
+            // the trailing `else` is unreachable and
+            // falls through to the runout the same way
+            // defensively.
+            let resumes = dekki_ledger::betting_resumes(count_u64(state.can_act().len()));
+            if dekki_ledger::betting_resumption_is_chosen(resumes) {
                 let first = state.next_clockwise(state.button);
                 state.turn = state.first_clockwise_from(first, &state.needs_action());
                 return Ok(());
+            } else if dekki_ledger::all_in_runout_is_chosen(resumes) {
+                // All-in runout: the new street closes at once.
+            } else {
+                // Unreachable: the betting-resumption
+                // branch above fixes the betting-resumes
+                // half false here.
+                debug_assert!(
+                    false,
+                    "all-in runout branch choice fell through: resumes={resumes}"
+                );
             }
-            // All-in runout: the new street closes at once.
         }
     }
 
