@@ -12258,3 +12258,64 @@ verus! {
         hole_hand_complete
     }
 }
+
+/// Whether the absent
+/// all-in-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// all-in arm: exactly
+/// when the all-in is
+/// admissible
+/// ([`all_in_is_admissible`]
+/// holds — the all-in is
+/// call-admissible, or it
+/// is not a call and
+/// proceeds as a wager),
+/// so the arm proceeds to
+/// the call/wager branch
+/// choice. Only an
+/// inadmissible all-in is
+/// refused instead. The
+/// Hold'em module calls
+/// this for its
+/// production
+/// proceed-to-branch-choice
+/// decision inside the
+/// all-in arm, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`all_in_refusal_is_chosen`],
+/// the sibling over the
+/// same admissibility
+/// half, and follows
+/// [`hole_hand_refusal_absent_is_chosen`],
+/// its sibling in
+/// `showdown`.
+#[cfg(not(dekki_verus))]
+pub const fn all_in_refusal_absent_is_chosen(is_admissible: bool) -> bool {
+    is_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent all-in-refusal
+// branch being chosen to exactly an admissible all-in
+// — chosen when the admissibility half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn all_in_refusal_absent_is_chosen(is_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == is_admissible,
+    {
+        is_admissible
+    }
+}

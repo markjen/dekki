@@ -3324,10 +3324,36 @@ impl GameModule for Holdem {
                 // otherwise. It sits after the admission chain
                 // above and after the max-target overflow refusal,
                 // so an action failing several halves keeps the
-                // existing error precedence.
+                // existing error precedence. The absent
+                // all-in-refusal branch is likewise the
+                // Verus-proved
+                // `all_in_refusal_absent_is_chosen` (#79):
+                // chosen exactly when the all-in is
+                // admissible, and never otherwise, so the
+                // call/wager branch choice below keys on
+                // the proved predicate rather than the
+                // bare fallthrough after the refusal
+                // branch. In its `else if` the
+                // admissibility half is therefore always
+                // true — determined by the refusal branch
+                // above it — so no other combination
+                // reaches it; it is kept as the proved,
+                // named decision, and the trailing `else`
+                // is unreachable and proceeds to the
+                // branch choice defensively.
                 if dekki_ledger::all_in_refusal_is_chosen(is_admissible) {
                     return Err(Error::IllegalAction);
-                } else if dekki_ledger::all_in_call_is_chosen(is_admissible, call_admissible) {
+                } else if dekki_ledger::all_in_refusal_absent_is_chosen(is_admissible) {
+                    // Admissible all-in: proceed to branch choice below.
+                } else {
+                    // Unreachable: the refusal branch above
+                    // determines the admissibility half true here.
+                    debug_assert!(
+                        false,
+                        "all-in refusal branch choice fell through: is_admissible={is_admissible}"
+                    );
+                }
+                if dekki_ledger::all_in_call_is_chosen(is_admissible, call_admissible) {
                     // All-in call (possibly short): the stack does not
                     // cover what is owed.
                     let paid = next.stacks[i];
