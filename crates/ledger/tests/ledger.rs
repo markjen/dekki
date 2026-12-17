@@ -95,9 +95,10 @@ use dekki_ledger::{
     viewer_is_hand_owner, wager_additional_chips, wager_ceiling_absent_is_chosen,
     wager_ceiling_is_chosen, wager_is_admissible, wager_is_full, wager_is_offered,
     wager_may_be_offered, wager_range, wager_range_absent_is_chosen, wager_range_is_chosen,
-    wager_refusal_is_chosen, wager_target_is_legal, winner_bad_seat_refusal_is_chosen,
-    winner_duplicate_refusal_is_chosen, winner_ineligible_refusal_is_chosen, winner_is_admissible,
-    winner_is_eligible, winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
+    wager_refusal_absent_is_chosen, wager_refusal_is_chosen, wager_target_is_legal,
+    winner_bad_seat_refusal_is_chosen, winner_duplicate_refusal_is_chosen,
+    winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
+    winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
     winnerless_pot_absent_is_chosen, winnerless_pot_is_refused, winnerless_pot_is_skipped,
     wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
@@ -6974,4 +6975,19 @@ fn fold_refusal_absent_is_chosen_exactly_when_seat_owes_chips() {
     // fold owing no chips never does.
     assert!(fold_refusal_absent_is_chosen(true));
     assert!(!fold_refusal_absent_is_chosen(false));
+}
+
+#[test]
+fn wager_refusal_absent_is_chosen_exactly_when_wager_admissible() {
+    // The Verus contract (#79) pins the
+    // absent wager-refusal branch being
+    // chosen to exactly an admissible
+    // wager. These cases pin the same
+    // answer at the API the Hold'em
+    // module calls in `check_wager`:
+    // such a wager proceeds to its
+    // additional-chips computation, and
+    // an inadmissible wager never does.
+    assert!(wager_refusal_absent_is_chosen(true));
+    assert!(!wager_refusal_absent_is_chosen(false));
 }

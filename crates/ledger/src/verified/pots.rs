@@ -12086,3 +12086,59 @@ verus! {
         owes_chips
     }
 }
+
+/// Whether the absent
+/// wager-refusal branch
+/// is chosen in the
+/// Hold'em module's
+/// `check_wager`:
+/// exactly when the
+/// wager is admissible
+/// ([`wager_is_admissible`]
+/// holds — it may be
+/// offered to a legal
+/// target), so the
+/// wager proceeds to
+/// its additional-chips
+/// computation. Only an
+/// inadmissible wager
+/// is refused instead.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// proceed-to-wager
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`wager_refusal_is_chosen`],
+/// the sibling over the
+/// same admissibility
+/// half.
+#[cfg(not(dekki_verus))]
+pub const fn wager_refusal_absent_is_chosen(is_admissible: bool) -> bool {
+    is_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent wager-refusal
+// branch being chosen to exactly an admissible wager
+// — chosen when the admissibility half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_refusal_absent_is_chosen(is_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == is_admissible,
+    {
+        is_admissible
+    }
+}
