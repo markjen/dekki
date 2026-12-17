@@ -12378,3 +12378,69 @@ verus! {
         config_valid
     }
 }
+
+/// Whether the absent
+/// configured-button-deal-refusal
+/// branch is chosen at the
+/// Hold'em module's
+/// `deal_with_button`
+/// outer gate: exactly
+/// when the configured
+/// button deal is
+/// admissible
+/// ([`configured_button_deal_is_admissible`]
+/// holds — the config is
+/// valid and the button
+/// deal is admissible), so
+/// dealing proceeds.
+/// Only an inadmissible
+/// configured button deal
+/// is refused instead.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// deal-proceeds
+/// decision inside
+/// `deal_with_button`, so
+/// the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the refusal
+/// branch, whose exact
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`configured_button_deal_refusal_is_chosen`],
+/// the sibling over the
+/// same admissible half,
+/// and follows
+/// [`config_refusal_absent_is_chosen`],
+/// its sibling at the
+/// config gate.
+#[cfg(not(dekki_verus))]
+pub const fn configured_button_deal_refusal_absent_is_chosen(
+    configured_button_deal_admissible: bool,
+) -> bool {
+    configured_button_deal_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent
+// configured-button-deal-refusal branch being chosen to
+// exactly an admissible configured button deal
+// — chosen when the admissible half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn configured_button_deal_refusal_absent_is_chosen(
+        configured_button_deal_admissible: bool,
+    )
+        -> (result: bool)
+        ensures
+            result == configured_button_deal_admissible,
+    {
+        configured_button_deal_admissible
+    }
+}
