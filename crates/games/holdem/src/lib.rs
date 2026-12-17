@@ -1576,8 +1576,15 @@ impl Holdem {
         // Preflop action starts with the button heads-up, otherwise the
         // first active seat clockwise from the big blind (model
         // `PreflopFirstStart`). Heads-up is the Verus-proved
-        // `is_heads_up` (#79): exactly two eligible seats.
-        let first = if dekki_ledger::is_heads_up(count_u64(eligible.len())) {
+        // `is_heads_up` (#79): exactly two eligible seats. The
+        // heads-up first-actor branch itself is likewise the
+        // Verus-proved `heads_up_first_actor_is_chosen` (#79):
+        // chosen exactly when the hand is heads-up, and never
+        // otherwise, so seating the button first keys on the
+        // proved predicate rather than the bare heads-up flag.
+        let first = if dekki_ledger::heads_up_first_actor_is_chosen(dekki_ledger::is_heads_up(
+            count_u64(eligible.len()),
+        )) {
             button
         } else {
             state.next_clockwise(big_seat)

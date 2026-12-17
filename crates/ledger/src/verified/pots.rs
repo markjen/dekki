@@ -10408,3 +10408,52 @@ verus! {
         decomposed
     }
 }
+
+/// Whether the
+/// heads-up first-actor
+/// branch is chosen at
+/// the Hold'em deal:
+/// exactly when the hand
+/// is heads-up, so
+/// preflop action starts
+/// with the button. When
+/// the hand is not
+/// heads-up, the branch
+/// is never chosen and
+/// action starts with
+/// the first active seat
+/// clockwise from the
+/// big blind. The
+/// Hold'em module calls
+/// this for its
+/// production
+/// first-actor
+/// decision, so the
+/// decision keys on the
+/// proved predicate
+/// directly rather than
+/// the bare heads-up
+/// flag, whose
+/// acceptance this
+/// predicate carries
+/// through.
+#[cfg(not(dekki_verus))]
+pub const fn heads_up_first_actor_is_chosen(is_heads_up: bool) -> bool {
+    is_heads_up
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the heads-up first-actor
+// branch being chosen to exactly the hand being heads-up —
+// chosen when the heads-up half holds, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn heads_up_first_actor_is_chosen(is_heads_up: bool)
+        -> (result: bool)
+        ensures
+            result == is_heads_up,
+    {
+        is_heads_up
+    }
+}
