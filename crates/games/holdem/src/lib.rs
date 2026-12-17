@@ -1194,13 +1194,37 @@ fn next_in(seat: Seat, seats: &[Seat], seat_count: u8) -> Seat {
         // chosen exactly when the seat is listed
         // eligible, and never otherwise, so returning
         // this seat keys on the proved predicate rather
-        // than the bare listed-eligible flag.
-        if dekki_ledger::listed_eligible_seat_return_is_chosen(
-            dekki_ledger::seat_is_listed_eligible(count_u64(
-                seats.iter().filter(|&listed| listed == &next).count(),
-            )),
-        ) {
+        // than the bare listed-eligible flag. The absent
+        // listed-eligible-seat-return branch is
+        // likewise the Verus-proved
+        // `listed_eligible_seat_return_absent_is_chosen`
+        // (#79): chosen exactly when the seat is not
+        // listed eligible, and never otherwise, so
+        // advancing the search below keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the return branch. In its `else if` the
+        // listed-eligible half is therefore always
+        // false — determined by the return branch above
+        // it — so no other combination reaches it; it is
+        // kept as the proved, named decision, and the
+        // trailing `else` is unreachable and likewise
+        // advances defensively.
+        let is_listed_eligible = dekki_ledger::seat_is_listed_eligible(count_u64(
+            seats.iter().filter(|&listed| listed == &next).count(),
+        ));
+        if dekki_ledger::listed_eligible_seat_return_is_chosen(is_listed_eligible) {
             return next;
+        } else if dekki_ledger::listed_eligible_seat_return_absent_is_chosen(is_listed_eligible) {
+            // Seat not listed eligible: the search
+            // advances clockwise below.
+        } else {
+            // Unreachable: the return branch above
+            // determines the listed-eligible half false
+            // here.
+            debug_assert!(
+                false,
+                "listed eligible seat return branch choice fell through"
+            );
         }
         next = step(next);
     }

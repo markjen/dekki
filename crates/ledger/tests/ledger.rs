@@ -63,7 +63,8 @@ use dekki_ledger::{
     is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
     layer_amount, layer_is_refunded, layer_refund_absent_is_chosen, legal_options_are_admissible,
-    legal_options_are_blocked, listed_eligible_seat_return_is_chosen, live_action_is_admissible,
+    legal_options_are_blocked, listed_eligible_seat_return_absent_is_chosen,
+    listed_eligible_seat_return_is_chosen, live_action_is_admissible,
     live_action_refusal_absent_is_chosen, live_action_refusal_is_chosen,
     live_legal_options_are_admissible, live_legal_options_refusal_absent_is_chosen,
     live_legal_options_refusal_is_chosen, live_turn_action_is_consistent,
@@ -7159,4 +7160,24 @@ fn candidate_seat_return_absent_is_chosen_exactly_when_the_seat_is_not_a_candida
     // seat never does.
     assert!(candidate_seat_return_absent_is_chosen(false));
     assert!(!candidate_seat_return_absent_is_chosen(true));
+}
+
+#[test]
+fn listed_eligible_seat_return_absent_is_chosen_exactly_when_the_seat_is_not_listed_eligible() {
+    // The Verus contract (#79) pins the
+    // absent listed-eligible-seat-return
+    // branch being chosen to
+    // exactly a seat that is not
+    // listed eligible. These
+    // cases pin the same answer
+    // at the API the Hold'em
+    // module calls in its
+    // clockwise next-eligible
+    // search: a seat that is not
+    // listed eligible advances
+    // the search, and a
+    // listed-eligible seat never
+    // does.
+    assert!(listed_eligible_seat_return_absent_is_chosen(false));
+    assert!(!listed_eligible_seat_return_absent_is_chosen(true));
 }
