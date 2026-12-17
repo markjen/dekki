@@ -407,7 +407,9 @@
 //! excess-virtual-return-is-chosen predicate
 //! [`excess_virtual_return_is_chosen`], and the
 //! current-pots-decomposition-is-chosen predicate
-//! [`current_pots_decomposition_is_chosen`] (#79).
+//! [`current_pots_decomposition_is_chosen`], and the
+//! heads-up-first-actor-is-chosen predicate
+//! [`heads_up_first_actor_is_chosen`] (#79).
 
 mod verified;
 
@@ -442,11 +444,11 @@ pub use verified::pots::{
     fold_refusal_is_chosen, fold_win_is_chosen, fold_win_pot_after_contribution,
     hand_complete_refusal_is_chosen, hand_is_complete, hand_muck_is_chosen, hand_must_reveal,
     hand_reveal_is_chosen, has_contribution_level, has_eligible_contender, has_enough_players,
-    has_ranked_contender, has_run_contributor, has_winner, hole_card_count,
-    hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_is_chosen,
-    illegal_action_refusal_is_chosen, invalid_blinds_refusal_is_chosen,
-    invalid_starting_stack_refusal_is_chosen, is_fold_win, is_heads_up, is_new_level,
-    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    has_ranked_contender, has_run_contributor, has_winner, heads_up_first_actor_is_chosen,
+    hole_card_count, hole_card_evaluation_is_chosen, hole_hand_is_complete,
+    hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
+    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
+    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_is_chosen, layer_amount, layer_is_refunded,
     legal_options_are_admissible, legal_options_are_blocked, live_action_is_admissible,
     live_action_refusal_is_chosen, live_legal_options_are_admissible,
