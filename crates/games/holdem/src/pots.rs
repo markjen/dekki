@@ -445,10 +445,33 @@ pub fn decompose(
     // no level remains, and never otherwise, so the early
     // return keys on the proved predicate rather than the
     // bare negation of `has_contribution_level`.
-    if dekki_ledger::empty_decompose_is_chosen(dekki_ledger::has_contribution_level(
-        crate::count_u64(levels.len()),
-    )) {
+    // The absent empty-decompose branch is likewise
+    // the Verus-proved
+    // `empty_decompose_absent_is_chosen` (#79):
+    // chosen exactly when a level remains, and
+    // never otherwise, so proceeding to slice the
+    // contributions into pots below keys on the
+    // proved predicate rather than the bare
+    // fallthrough after the empty-decompose
+    // branch. In its `else if` the level half is
+    // therefore always true — determined by the
+    // empty-decompose branch above it — so no
+    // other combination reaches it; it is kept as
+    // the proved, named decision, and the trailing
+    // `else` is unreachable and proceeds
+    // defensively.
+    let has_level = dekki_ledger::has_contribution_level(crate::count_u64(levels.len()));
+    if dekki_ledger::empty_decompose_is_chosen(has_level) {
         return Ok(Vec::new());
+    } else if dekki_ledger::empty_decompose_absent_is_chosen(has_level) {
+        // A level remains: proceed to slicing below.
+    } else {
+        // Unreachable: the empty-decompose branch above
+        // determines the level half true here.
+        debug_assert!(
+            false,
+            "empty decompose branch choice fell through: has_level={has_level}"
+        );
     }
 
     // One segment per level: (previous level, this level], with the seats
