@@ -2481,12 +2481,33 @@ impl Holdem {
             // when it is a fold win, and never otherwise,
             // so settling the sole contender keys on the
             // proved predicate rather than the bare
-            // is-fold-win flag.
-            if dekki_ledger::fold_win_is_chosen(dekki_ledger::is_fold_win(count_u64(
-                state.contenders().len(),
-            ))) {
+            // is-fold-win flag. The absent fold-win
+            // branch is likewise the Verus-proved
+            // `fold_win_absent_is_chosen` (#79): chosen
+            // exactly when it is not a fold win, and
+            // never otherwise, so proceeding to the
+            // street reset with multiple contenders
+            // keys on the proved predicate rather than
+            // the bare fallthrough after the settlement
+            // branch. In its `else if` the fold-win
+            // half is therefore always false —
+            // determined by the settlement branch above
+            // it — so no other combination reaches it;
+            // it is kept as the proved, named decision,
+            // and the trailing `else` is unreachable
+            // and likewise proceeds to the street reset
+            // defensively.
+            let is_fold_win = dekki_ledger::is_fold_win(count_u64(state.contenders().len()));
+            if dekki_ledger::fold_win_is_chosen(is_fold_win) {
                 self.fold_win(state, events)?;
                 return Ok(());
+            } else if dekki_ledger::fold_win_absent_is_chosen(is_fold_win) {
+                // Multiple contenders remain: the street
+                // reset proceeds below.
+            } else {
+                // Unreachable: the settlement branch above
+                // determines the fold-win half false here.
+                debug_assert!(false, "fold win branch choice fell through");
             }
             // Reset the street. The river aggressor is NOT reset here:
             // showdown (below) reads it to order the reveal, so it
