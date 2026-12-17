@@ -469,6 +469,22 @@ pub fn decompose(
             // segment, with no run open, flushes
             // nothing and simply starts a run below,
             // exactly as the nested checks behaved.
+            // The absent open-run flush branch is
+            // likewise the Verus-proved
+            // `open_run_flush_absent_is_chosen` (#79):
+            // chosen exactly when the segment merges
+            // or no run is open, and never otherwise,
+            // so flushing no layer keys on the proved
+            // predicate rather than the bare
+            // fallthrough after the open-run flush
+            // branch. In its `else if` the merges
+            // half is therefore always false —
+            // determined by the new-run branch above
+            // it — so the open-run half decides there
+            // and no other combination reaches it; it
+            // is kept as the proved, named decision,
+            // and the trailing `else` is unreachable
+            // and flushes no layer defensively.
             if dekki_ledger::open_run_is_flushed(segment_merges, run_open) {
                 pots.push(finish_layer(
                     run_amount,
@@ -479,6 +495,18 @@ pub fn decompose(
                     button,
                     seat_count,
                 )?);
+            } else if dekki_ledger::open_run_flush_absent_is_chosen(segment_merges, run_open) {
+                // No open run to flush: no layer is built.
+            } else {
+                // Unreachable: the new-run branch above
+                // determines the merges half false here,
+                // so the absent branch decides on the
+                // open-run half alone.
+                debug_assert!(
+                    false,
+                    "open-run flush branch choice fell through: \
+                     segment_merges={segment_merges}, run_open={run_open}"
+                );
             }
             run_amount = 0;
             run_contributors = contributors;

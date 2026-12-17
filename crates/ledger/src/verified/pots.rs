@@ -11385,3 +11385,62 @@ verus! {
         segment_merges
     }
 }
+
+/// Whether the absent
+/// open-run flush branch
+/// is chosen in the
+/// Hold'em module's
+/// `decompose`: exactly
+/// when the segment
+/// merges into the open
+/// run
+/// ([`segment_merges_into_run`]
+/// holds, so the run
+/// keeps extending) or
+/// no run is open
+/// ([`has_run_contributor`]
+/// fails, so the first
+/// segment simply starts
+/// a run), and no layer
+/// is flushed. Only a
+/// non-merging segment
+/// over an open run
+/// flushes that run
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// no-flush decision, so
+/// the decision keys on
+/// the proved predicate
+/// directly rather than
+/// the bare fallthrough
+/// after the open-run
+/// flush branch, whose
+/// negation this
+/// predicate carries
+/// through. It
+/// complements
+/// [`open_run_is_flushed`],
+/// the sibling over the
+/// same merges and
+/// open-run halves.
+#[cfg(not(dekki_verus))]
+pub const fn open_run_flush_absent_is_chosen(segment_merges: bool, run_open: bool) -> bool {
+    segment_merges || !run_open
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent open-run flush
+// branch being chosen to exactly a merging segment or no
+// open run — chosen when either half holds, and never
+// for a non-merging segment over an open run.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn open_run_flush_absent_is_chosen(segment_merges: bool, run_open: bool)
+        -> (result: bool)
+        ensures
+            result == (segment_merges || !run_open),
+    {
+        segment_merges || !run_open
+    }
+}
