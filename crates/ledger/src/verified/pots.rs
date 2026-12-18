@@ -15317,3 +15317,77 @@ verus! {
         target_equals_street_bet
     }
 }
+
+/// Whether the last-acted-bet
+/// update step is chosen in
+/// the Hold'em module's
+/// `Holdem::apply_wager`:
+/// exactly when the wager
+/// target equals the seat's
+/// street bet
+/// (`target_equals_street_bet`),
+/// so this step records
+/// `last_acted_bet` at the
+/// target. The street-bet
+/// update step just before
+/// it records `street_bet`
+/// at the target in both
+/// of its arms (and both
+/// `apply_wager` callers
+/// call `move_to_pot`
+/// first, which credits
+/// `street_bet` up to the
+/// target), so `street_bet`
+/// already equals the
+/// target when this step
+/// runs and the marker it
+/// records equals the
+/// street bet, as the
+/// `last_acted_bet`
+/// invariant requires. When
+/// the target does not
+/// equal the street bet
+/// the update is never
+/// chosen. The Hold'em
+/// module calls this for
+/// its production
+/// last-acted-bet update
+/// gating decision, so
+/// recording `last_acted_bet`
+/// at the target keys on
+/// the proved predicate
+/// directly rather than
+/// the bare
+/// target-equals-street-bet
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`apply_wager_street_bet_update_is_chosen`],
+/// its sibling among the
+/// apply-wager gates, in
+/// the step after the
+/// street-bet update it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn apply_wager_last_acted_bet_update_is_chosen(target_equals_street_bet: bool) -> bool {
+    target_equals_street_bet
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the last-acted-bet update step
+// being chosen to exactly the wager target equaling the
+// street bet (which the street-bet update step just before
+// it has recorded at the target, after `move_to_pot`
+// credited it up to the target) — chosen when the
+// target-equals-street-bet half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_wager_last_acted_bet_update_is_chosen(target_equals_street_bet: bool)
+        -> (result: bool)
+        ensures
+            result == target_equals_street_bet,
+    {
+        target_equals_street_bet
+    }
+}
