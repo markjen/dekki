@@ -3337,12 +3337,45 @@ impl Holdem {
                 );
                 state.river_aggressor = None;
             }
-            state.street = match state.street {
+            // The street-advance step is
+            // gated by the Verus-proved
+            // `close_streets_street_advance_is_chosen`
+            // (#79): chosen exactly when
+            // the closing street is not
+            // the river, and never
+            // otherwise, so advancing
+            // `street` to the next
+            // street keys on the proved
+            // predicate rather than the
+            // bare street-is-not-river
+            // half, whose exact value it
+            // is. The river-showdown
+            // branch above returns for a
+            // river close, so that half
+            // is necessarily true here
+            // and the advance decision is
+            // unchanged. The gate's
+            // not-chosen arm is
+            // unreachable here and
+            // advances `street`
+            // defensively.
+            let next_street = match state.street {
                 Street::Preflop => Street::Flop,
                 Street::Flop => Street::Turn,
                 Street::Turn => Street::River,
                 Street::River => unreachable!("river handled above"),
             };
+            if dekki_ledger::close_streets_street_advance_is_chosen(!is_river) {
+                state.street = next_street;
+            } else {
+                // Unreachable: the river-showdown branch
+                // above returns for a river close.
+                debug_assert!(
+                    false,
+                    "street-advance gate fell through: is_river={is_river}"
+                );
+                state.street = next_street;
+            }
             self.deal_board(state, cards)?;
             events.push(Event::BoardDealt {
                 street: state.street,
