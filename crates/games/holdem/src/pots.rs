@@ -996,8 +996,20 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
         // is kept as the proved, named decision,
         // and the trailing `else` is unreachable
         // and proceeds defensively.
+        // The absent winner branch is likewise the
+        // Verus-proved `winner_absent_is_chosen`
+        // (#79): chosen exactly when the pot names
+        // no winner, and never otherwise, so the
+        // holds-chips half below is computed only
+        // for a winnerless pot, keying on the proved
+        // predicate rather than the bare negation of
+        // the has-winners half, whose exact negation
+        // it is. It is the complement of
+        // `winnerless_pot_absent_is_chosen` over the
+        // same half.
         let has_winners = dekki_ledger::has_winner(crate::count_u64(pot.winners.len()));
-        let holds_chips = !has_winners && dekki_ledger::pot_holds_chips(pot.amount);
+        let holds_chips = dekki_ledger::winner_absent_is_chosen(has_winners)
+            && dekki_ledger::pot_holds_chips(pot.amount);
         if dekki_ledger::winnerless_pot_is_refused(has_winners, holds_chips) {
             return Err(PotsError::NoWinners);
         } else if dekki_ledger::winnerless_pot_is_skipped(has_winners, holds_chips) {
