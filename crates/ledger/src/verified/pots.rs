@@ -15249,3 +15249,71 @@ verus! {
         target_above_current_bet
     }
 }
+
+/// Whether the street-bet
+/// update step is chosen in
+/// the Hold'em module's
+/// `Holdem::apply_wager`:
+/// exactly when the wager
+/// target equals the seat's
+/// street bet
+/// (`target_equals_street_bet`),
+/// so this step records
+/// `street_bet` at the
+/// target. Both
+/// `apply_wager` callers
+/// call `move_to_pot` first
+/// with the delta up to
+/// the target, and
+/// `move_to_pot` credits
+/// `street_bet` by that
+/// amount, so `street_bet`
+/// already equals the
+/// target when this step
+/// runs and it confirms
+/// that value rather than
+/// moving it up. When the
+/// target does not equal
+/// the street bet the
+/// update is never chosen.
+/// The Hold'em module calls
+/// this for its production
+/// street-bet update
+/// gating decision, so
+/// recording `street_bet`
+/// at the target keys on
+/// the proved predicate
+/// directly rather than
+/// the bare
+/// target-equals-street-bet
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`apply_wager_current_bet_update_is_chosen`],
+/// its sibling among the
+/// apply-wager gates, in
+/// the step after the
+/// current-bet update it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn apply_wager_street_bet_update_is_chosen(target_equals_street_bet: bool) -> bool {
+    target_equals_street_bet
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the street-bet update step
+// being chosen to exactly the wager target equaling the
+// street bet (which `move_to_pot` has already credited
+// up to the target before `apply_wager` runs) — chosen
+// when the target-equals-street-bet half is true, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_wager_street_bet_update_is_chosen(target_equals_street_bet: bool)
+        -> (result: bool)
+        ensures
+            result == target_equals_street_bet,
+    {
+        target_equals_street_bet
+    }
+}
