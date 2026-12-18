@@ -8014,20 +8014,21 @@ fn apply_wager_current_bet_update_is_chosen_exactly_when_the_target_is_above() {
 }
 
 #[test]
-fn apply_wager_street_bet_update_is_chosen_exactly_when_the_target_is_above() {
+fn apply_wager_street_bet_update_is_chosen_exactly_when_the_target_equals_the_street_bet() {
     // The Verus contract (#79) pins the
     // street-bet update step being
     // chosen to exactly the wager
-    // target sitting above the street
-    // bet. These cases pin the same
-    // answer at the API the Hold'em
-    // module calls for its street-bet
-    // update gating in
-    // `Holdem::apply_wager`: a target
-    // above the street bet always
-    // moves `street_bet` up to it,
-    // and a target not above it never
-    // does.
+    // target equaling the street bet.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls for its street-bet update
+    // gating in `Holdem::apply_wager`,
+    // where `move_to_pot` has already
+    // credited `street_bet` up to the
+    // target: a target equal to the
+    // street bet always records
+    // `street_bet` at it, and a target
+    // not equal to it never does.
     assert!(apply_wager_street_bet_update_is_chosen(true));
     assert!(!apply_wager_street_bet_update_is_chosen(false));
 }

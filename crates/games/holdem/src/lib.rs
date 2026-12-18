@@ -2812,23 +2812,27 @@ impl Holdem {
         // the Verus-proved
         // `apply_wager_street_bet_update_is_chosen`
         // (#79): chosen exactly when the wager
-        // target sits above the seat's street
-        // bet, and never otherwise, so moving
-        // `street_bet` up to the target keys on
+        // target equals the seat's street bet,
+        // and never otherwise, so recording
+        // `street_bet` at the target keys on
         // the proved predicate rather than the
-        // bare target-above-street-bet half,
-        // whose exact value it is. `check_wager`
-        // admits only targets above the street
-        // bet, so that half is necessarily true
-        // when reached and the update decision
-        // is unchanged; the gate's not-chosen
-        // arm is unreachable here and moves
-        // `street_bet` defensively.
-        if dekki_ledger::apply_wager_street_bet_update_is_chosen(target > state.street_bet[i]) {
+        // bare target-equals-street-bet half,
+        // whose exact value it is. Both callers
+        // call `move_to_pot` first with the
+        // delta up to the target, and
+        // `move_to_pot` credits `street_bet` by
+        // that amount, so `street_bet` already
+        // equals the target when reached and
+        // this step confirms it; that half is
+        // necessarily true here and the update
+        // decision is unchanged. The gate's
+        // not-chosen arm is unreachable here
+        // and moves `street_bet` defensively.
+        if dekki_ledger::apply_wager_street_bet_update_is_chosen(target == state.street_bet[i]) {
             state.street_bet[i] = target;
         } else {
-            // Unreachable: `check_wager` admits only
-            // targets above the street bet.
+            // Unreachable: `move_to_pot` has already
+            // credited `street_bet` up to the target.
             debug_assert!(
                 false,
                 "street-bet update gate fell through: target={target} street_bet={}",
