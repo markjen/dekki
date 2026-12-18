@@ -706,6 +706,115 @@ impl BigTwoRun {
         Some(self.validated_worst_positions()?[seat_index(seat)])
     }
 
+    /// Finishing-position range per seat for the whole run, in
+    /// seat order: each entry is the seat's worst finishing
+    /// position minus its best (see [`Self::worst_positions`]
+    /// and [`Self::best_positions`]), or `None` when it has no
+    /// genuine recorded hand yet. [`Self::best_positions`] and
+    /// [`Self::worst_positions`] name the two ends of a seat's
+    /// spread and [`Self::position_counts`] leaves a caller
+    /// rendering how consistent a seat has been to subtract
+    /// the first nonzero count in its placement row from the
+    /// last; this is that spread — a range of 0 means the seat
+    /// has finished in the same position in every genuine
+    /// recorded hand (a single hand included), while a range
+    /// of 3 means it has both won a hand and finished last.
+    /// Validation matches [`Self::position_counts`]: only
+    /// recorded results genuine under either ending count (the
+    /// ending may be toggled between hands, #550), and a run
+    /// whose numbering disagrees with its results, or whose
+    /// recorded results disagree with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]), reports `None`
+    /// for every seat.
+    #[must_use]
+    pub fn position_ranges(&self) -> [Option<u8>; SEATS as usize] {
+        let mut ranges = [None; SEATS as usize];
+        for ((range, best), worst) in ranges
+            .iter_mut()
+            .zip(self.best_positions())
+            .zip(self.worst_positions())
+        {
+            *range = match (best, worst) {
+                (Some(best), Some(worst)) => worst.checked_sub(best),
+                _ => None,
+            };
+        }
+        ranges
+    }
+
+    /// The finishing-position range of `seat` across the run:
+    /// exactly the `seat` entry of [`Self::position_ranges`],
+    /// with the same validation — only genuine recorded
+    /// results count, and a numbering- or
+    /// folded-history-inconsistent run reports no range for
+    /// any seat. The outer `Option` says whether `seat`
+    /// exists at all and the inner one whether it has a
+    /// genuine recorded hand yet, so a fresh run reports
+    /// `Some(None)` for every seat. Indexing
+    /// `position_ranges()` by `seat.0 - 1` unchecked panics
+    /// for a seat that does not exist; like
+    /// [`Self::worst_position_for`], a `seat` that is not
+    /// one of the four seats has no position range.
+    #[must_use]
+    pub fn position_range_for(&self, seat: Seat) -> Option<Option<u8>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.position_ranges()[seat_index(seat)])
+    }
+
+    /// Finishing-position range per seat for the whole run,
+    /// strictly validated: exactly [`Self::position_ranges`],
+    /// or no ranges at all. That helper filters a recorded
+    /// result not genuine under either ending out of the scan
+    /// and reports `[None; 4]` for a run whose numbering or
+    /// folded history disowns its results, so its answer for
+    /// a disowned run is indistinguishable from a fresh
+    /// run's — a caller rendering or persisting the spreads
+    /// cannot tell "no hands yet" from "this history cannot
+    /// be trusted". Like [`Self::validated_worst_positions`],
+    /// this reports no ranges when the numbering disagrees
+    /// with the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some([None; 4])`, and a genuine
+    /// run's ranges are exactly [`Self::position_ranges`]
+    /// (every recorded result counts, so once a hand has
+    /// completed every seat has a range).
+    #[must_use]
+    pub fn validated_position_ranges(&self) -> Option<[Option<u8>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.position_ranges())
+    }
+
+    /// The finishing-position range of `seat` across the run,
+    /// strictly validated: exactly the `seat` entry of
+    /// [`Self::validated_position_ranges`], or no range at
+    /// all. [`Self::position_range_for`] filters a recorded
+    /// result not genuine under either ending out of the scan
+    /// and reports `Some(None)` for a run whose numbering or
+    /// folded history disowns its results, so its answer for
+    /// a disowned run is indistinguishable from a fresh
+    /// run's — a caller rendering or persisting one seat's
+    /// spread cannot tell "no hands yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_position_ranges`], this reports no
+    /// range when the numbering disagrees with the results,
+    /// when any recorded result is not genuine under either
+    /// ending, or when the recorded results disagree with
+    /// the hands this run folded; a fresh run reports
+    /// `Some(None)` for every seat, and a genuine run's range
+    /// is exactly [`Self::position_range_for`]. Like
+    /// [`Self::position_range_for`], a `seat` that is not one
+    /// of the four seats has no position range.
+    #[must_use]
+    pub fn validated_position_range_for(&self, seat: Seat) -> Option<Option<u8>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_position_ranges()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -19580,6 +19689,111 @@ mod tests {
         assert_eq!(skipped.worst_positions(), [None; 4]);
         assert_eq!(skipped.worst_position_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_worst_positions(), None);
+    }
+
+    #[test]
+    fn position_ranges_report_each_seats_finishing_position_spread() {
+        // Fresh run: no seat has a range yet, and a non-seat has
+        // none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.position_ranges(), [None; 4]);
+        assert_eq!(fresh.validated_position_ranges(), Some([None; 4]));
+        assert_eq!(fresh.position_range_for(Seat(1)), Some(None));
+        assert_eq!(fresh.validated_position_range_for(Seat(4)), Some(None));
+        assert_eq!(fresh.position_range_for(Seat(0)), None);
+        assert_eq!(fresh.position_range_for(Seat(5)), None);
+        assert_eq!(fresh.validated_position_range_for(Seat(5)), None);
+
+        // Three genuine hands, covering both endings: standard
+        // [3, 1, 4, 2], stop-on-first-out [2, 4, 1, 3], then
+        // standard [1, 3, 2, 4].
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([3, 1, 4, 2], [0, 4, 0, 0]),
+                genuine([2, 4, 1, 3], [4, 0, 5, 3]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // Seat 1 spans 1st to 3rd and seat 4 spans 2nd to 4th,
+        // while seats 2 and 3 have each both won and finished
+        // last.
+        let expected = [Some(2), Some(3), Some(3), Some(2)];
+        assert_eq!(run.position_ranges(), expected);
+        assert_eq!(run.validated_position_ranges(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.position_range_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_position_range_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The range is the worst minus the best, and equally the
+        // last nonzero entry of each placement row minus the
+        // first; range 3 exactly marks a seat that has both won
+        // and finished last.
+        for (seat, row) in run.position_counts().iter().enumerate() {
+            let first = row
+                .iter()
+                .position(|count| *count > 0)
+                .map(|position| u8::try_from(position + 1).expect("position fits"));
+            let last = row
+                .iter()
+                .rposition(|count| *count > 0)
+                .map(|position| u8::try_from(position + 1).expect("position fits"));
+            assert_eq!(first, run.best_positions()[seat]);
+            assert_eq!(last, run.worst_positions()[seat]);
+            assert_eq!(
+                expected[seat],
+                match (first, last) {
+                    (Some(first), Some(last)) => last.checked_sub(first),
+                    _ => None,
+                }
+            );
+            assert_eq!(
+                expected[seat] == Some(3),
+                first == Some(1) && last == Some(4)
+            );
+        }
+
+        // A single genuine hand: every seat has finished in
+        // exactly one position, so every range is 0.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.position_ranges(), [Some(0); 4]);
+        assert_eq!(single.validated_position_ranges(), Some([Some(0); 4]));
+
+        // A recorded result genuine under neither ending counts for
+        // nobody (as in `position_counts`), and the validated form
+        // refuses the run outright.
+        let mut mixed = run.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.position_ranges(), expected);
+        assert_eq!(mixed.validated_position_ranges(), None);
+        assert_eq!(mixed.validated_position_range_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns them all.
+        let mut skipped = run.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.position_ranges(), [None; 4]);
+        assert_eq!(skipped.position_range_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_position_ranges(), None);
     }
 
     #[test]
