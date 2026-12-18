@@ -15391,3 +15391,67 @@ verus! {
         target_equals_street_bet
     }
 }
+
+/// Whether the last-aggressor
+/// update step is chosen in
+/// the Hold'em module's
+/// `Holdem::apply_wager`:
+/// exactly when the wager
+/// target equals the current
+/// bet (`target_equals_current_bet`),
+/// so this step records
+/// `last_aggressor` as the
+/// wagering seat. The
+/// current-bet update step
+/// earlier in `apply_wager`
+/// records `current_bet` at
+/// the target in both of
+/// its arms, so the current
+/// bet already equals the
+/// target when this step
+/// runs and the wagering
+/// seat is necessarily the
+/// last aggressor. When the
+/// target does not equal
+/// the current bet the
+/// update is never chosen.
+/// The Hold'em module calls
+/// this for its production
+/// last-aggressor update
+/// gating decision, so
+/// recording `last_aggressor`
+/// keys on the proved
+/// predicate directly rather
+/// than the bare
+/// target-equals-current-bet
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`apply_wager_last_acted_bet_update_is_chosen`],
+/// its sibling among the
+/// apply-wager gates, in
+/// the step after the
+/// last-acted-bet update it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn apply_wager_last_aggressor_update_is_chosen(target_equals_current_bet: bool) -> bool {
+    target_equals_current_bet
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the last-aggressor update step
+// being chosen to exactly the wager target equaling the
+// current bet (which the current-bet update step earlier in
+// `apply_wager` has recorded at the target) — chosen when
+// the target-equals-current-bet half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_wager_last_aggressor_update_is_chosen(target_equals_current_bet: bool)
+        -> (result: bool)
+        ensures
+            result == target_equals_current_bet,
+    {
+        target_equals_current_bet
+    }
+}

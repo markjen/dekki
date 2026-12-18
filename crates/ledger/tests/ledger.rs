@@ -21,7 +21,7 @@ use dekki_ledger::{
     all_in_call_is_chosen, all_in_is_admissible, all_in_is_call, all_in_is_offered,
     all_in_offer_absent_is_chosen, all_in_refusal_absent_is_chosen, all_in_refusal_is_chosen,
     all_in_runout_is_chosen, all_in_wager_is_chosen, apply_wager_current_bet_update_is_chosen,
-    apply_wager_last_acted_bet_update_is_chosen,
+    apply_wager_last_acted_bet_update_is_chosen, apply_wager_last_aggressor_update_is_chosen,
     apply_wager_last_full_raise_resize_absent_is_chosen,
     apply_wager_last_full_raise_resize_is_chosen, apply_wager_street_bet_update_is_chosen,
     automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
@@ -8054,4 +8054,26 @@ fn apply_wager_last_acted_bet_update_is_chosen_exactly_when_the_target_equals_th
     // to it never does.
     assert!(apply_wager_last_acted_bet_update_is_chosen(true));
     assert!(!apply_wager_last_acted_bet_update_is_chosen(false));
+}
+
+#[test]
+fn apply_wager_last_aggressor_update_is_chosen_exactly_when_the_target_equals_the_current_bet() {
+    // The Verus contract (#79) pins the
+    // last-aggressor update step being
+    // chosen to exactly the wager
+    // target equaling the current bet.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls for its last-aggressor
+    // update gating in
+    // `Holdem::apply_wager`, where the
+    // current-bet update step earlier
+    // has recorded `current_bet` at
+    // the target: a target equal to
+    // the current bet always records
+    // the wagering seat as
+    // `last_aggressor`, and a target
+    // not equal to it never does.
+    assert!(apply_wager_last_aggressor_update_is_chosen(true));
+    assert!(!apply_wager_last_aggressor_update_is_chosen(false));
 }
