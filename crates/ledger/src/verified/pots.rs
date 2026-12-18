@@ -14246,3 +14246,53 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the contribution-entry
+/// binding branch is chosen in
+/// the Hold'em module's
+/// `Holdem::current_pots`:
+/// exactly when an uncalled
+/// excess is present
+/// (`has_excess`), so binding
+/// the located contribution
+/// entry in the virtual
+/// excess-return let-chain is
+/// computed for the virtual
+/// return. With no excess the
+/// binding is never computed;
+/// the absent binding is what
+/// keeps that binding
+/// unreachable when no excess
+/// exists. The Hold'em module
+/// calls this for its
+/// production binding gating
+/// decision, so gating that
+/// binding keys on the proved
+/// predicate directly rather
+/// than the bare
+/// excess-presence half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`excess_destructuring_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn excess_entry_binding_is_chosen(has_excess: bool) -> bool {
+    has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the entry-binding branch
+// being chosen to exactly an excess being present —
+// chosen when the excess half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_entry_binding_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == has_excess,
+    {
+        has_excess
+    }
+}

@@ -2123,7 +2123,26 @@ impl Holdem {
         // the admissible conjunct above it
         // fixes the excess present — so
         // the destructuring decision is
-        // unchanged.
+        // unchanged. The contribution-entry
+        // binding in the virtual
+        // excess-return let-chain below is
+        // likewise gated by the
+        // Verus-proved
+        // `excess_entry_binding_is_chosen`
+        // (#79): chosen exactly when an
+        // excess is present, and never
+        // otherwise, so binding the located
+        // contribution entry is computed
+        // only when an excess exists,
+        // keying on the proved predicate
+        // rather than the bare
+        // excess-presence half, whose exact
+        // value it is. In the let-chain
+        // that half is necessarily true
+        // when reached — the admissible
+        // conjunct above it fixes the
+        // excess present — so the binding
+        // decision is unchanged.
         let uncalled = state.uncalled_excess();
         let has_excess = uncalled.is_some();
         let is_contributor = dekki_ledger::excess_contributor_scan_is_chosen(has_excess)
@@ -2140,6 +2159,7 @@ impl Holdem {
             && dekki_ledger::excess_destructuring_is_chosen(has_excess)
             && let Some((seat, excess)) = uncalled
             && dekki_ledger::excess_entry_lookup_scan_is_chosen(has_excess)
+            && dekki_ledger::excess_entry_binding_is_chosen(has_excess)
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
             // The virtual return is the Verus-proved
