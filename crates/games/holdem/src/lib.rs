@@ -2302,7 +2302,27 @@ impl Holdem {
         // decomposition conjunct above it
         // fixes the decomposition succeeded
         // — so the clearing decision is
-        // unchanged.
+        // unchanged. The decomposed-pots
+        // return step inside the
+        // decomposition branch below is
+        // likewise gated by the Verus-proved
+        // `current_pots_decomposed_return_is_chosen`
+        // (#79): chosen exactly when the
+        // contributions decomposed, and never
+        // otherwise, so returning the
+        // decomposed pots for the mid-hand
+        // view keys on the proved
+        // predicate rather than the bare
+        // decomposed half, whose exact value
+        // it is. Inside the decomposition
+        // branch that half is necessarily
+        // true when reached — the
+        // decomposition conjunct above it
+        // fixes the decomposition succeeded
+        // — so the return decision is
+        // unchanged, and the gate's
+        // not-chosen arm returns no pots
+        // defensively.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
         let decomposed_ok = decomposed.is_ok();
         if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
@@ -2313,7 +2333,11 @@ impl Holdem {
                     pot.winners.clear();
                 }
             }
-            pots
+            if dekki_ledger::current_pots_decomposed_return_is_chosen(decomposed_ok) {
+                pots
+            } else {
+                Vec::new()
+            }
         } else if dekki_ledger::current_pots_empty_fallback_is_chosen(decomposed_ok) {
             // Unreachable: the engine only passes in-range seats and
             // contributions bounded by the deal-time stack check.
