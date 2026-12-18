@@ -15139,3 +15139,57 @@ verus! {
         full_raise
     }
 }
+
+/// Whether the absent
+/// last-full-raise resize
+/// branch is chosen in
+/// the Hold'em module's
+/// `Holdem::apply_wager`:
+/// exactly when the wager
+/// is not a full raise
+/// (`full_raise`), so a
+/// short all-in leaves
+/// `last_full_raise`
+/// unchanged. When the
+/// wager is a full raise,
+/// the absent branch is
+/// never chosen and
+/// `last_full_raise` is
+/// resized instead. The
+/// Hold'em module calls
+/// this for its production
+/// last-full-raise resize
+/// gating decision, so
+/// leaving the recorded
+/// raise size untouched
+/// keys on the proved
+/// predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// resize branch, whose
+/// negation this predicate
+/// carries through. It
+/// complements
+/// [`apply_wager_last_full_raise_resize_is_chosen`],
+/// the sibling over the
+/// same full-raise half.
+#[cfg(not(dekki_verus))]
+pub const fn apply_wager_last_full_raise_resize_absent_is_chosen(full_raise: bool) -> bool {
+    !full_raise
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent last-full-raise
+// resize branch being chosen to exactly the wager not
+// being a full raise — chosen when the full-raise half
+// fails, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_wager_last_full_raise_resize_absent_is_chosen(full_raise: bool)
+        -> (result: bool)
+        ensures
+            result == !full_raise,
+    {
+        !full_raise
+    }
+}
