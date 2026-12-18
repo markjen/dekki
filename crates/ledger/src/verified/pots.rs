@@ -16099,3 +16099,70 @@ verus! {
         betting_resumes
     }
 }
+
+/// Whether the resumption-return
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when betting
+/// resumes on the newly
+/// advanced street
+/// (`betting_resumes`), so
+/// this step returns success
+/// after seating the turn,
+/// ending the street close
+/// with betting live on the
+/// new street. The
+/// betting-resumption branch
+/// around this step is only
+/// entered when betting
+/// resumes, so it is
+/// necessarily resumed when
+/// this step runs and the
+/// resumption return is
+/// always chosen. When
+/// betting does not resume
+/// the resumption return is
+/// never chosen, so the
+/// all-in runout loops to
+/// close the next street
+/// instead. The Hold'em
+/// module calls this for its
+/// production
+/// resumption-return gating
+/// decision, so returning
+/// after seating the turn
+/// keys on the proved
+/// predicate directly rather
+/// than the bare
+/// betting-resumes half,
+/// whose exact value this
+/// predicate carries through.
+/// It follows
+/// [`close_streets_turn_seating_is_chosen`],
+/// its sibling among the
+/// close-streets gates, in
+/// the turn seating it
+/// continues.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_resumption_return_is_chosen(betting_resumes: bool) -> bool {
+    betting_resumes
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the resumption-return step
+// being chosen to exactly betting resuming on the newly
+// advanced street (which the betting-resumption branch
+// around this step in `close_streets` has established by
+// only being entered when betting resumes) — chosen when
+// the betting-resumes half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_resumption_return_is_chosen(betting_resumes: bool)
+        -> (result: bool)
+        ensures
+            result == betting_resumes,
+    {
+        betting_resumes
+    }
+}
