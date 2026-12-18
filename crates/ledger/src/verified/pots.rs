@@ -2564,12 +2564,13 @@ verus! {
 /// `stack > 0`); a seat holding no chips sits out, holds no
 /// cards, and cannot hold the button. The Hold'em module
 /// calls this for both eligible-seat selections at the deal
-/// entries, the button-holds-chips check, and the sit-out
-/// marking of a chipless seat, so every eligibility decision
-/// keys on the same proved predicate rather than inline
-/// zero comparisons. It is the complement of
-/// [`seat_is_all_in`] on the same stack value, at the deal
-/// rather than after a wager.
+/// entries and the button-holds-chips check, so every
+/// eligibility decision keys on the same proved predicate
+/// rather than inline zero comparisons; the sit-out marking
+/// of a chipless seat keys on its exact negation,
+/// [`eligible_seat_absent_is_chosen`]. It is the complement
+/// of [`seat_is_all_in`] on the same stack value, at the
+/// deal rather than after a wager.
 #[cfg(not(dekki_verus))]
 pub fn seat_is_eligible(stack: u64) -> bool {
     stack > 0
@@ -13601,5 +13602,56 @@ verus! {
             result == folded,
     {
         folded
+    }
+}
+
+/// Whether the absent
+/// eligible-seat branch is
+/// chosen at the Hold'em
+/// deal: exactly when the
+/// seat holds no chips
+/// (`stack == 0`), so the
+/// seat sits out and is
+/// marked folded instead of
+/// being dealt in as a
+/// contender. Only a seat
+/// holding chips is eligible
+/// instead. The Hold'em
+/// module calls this for its
+/// production sit-out marking
+/// at the deal, so marking a
+/// chipless seat folded keys
+/// on the proved predicate
+/// directly rather than the
+/// bare negation of
+/// [`seat_is_eligible`],
+/// whose exact negation over
+/// the same stack this
+/// predicate carries through.
+/// It complements
+/// [`seat_is_eligible`], the
+/// sibling over the same
+/// stack, and follows
+/// [`contender_listing_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn eligible_seat_absent_is_chosen(stack: u64) -> bool {
+    stack == 0
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent eligible-seat
+// branch being chosen to exactly the seat holding no
+// chips — chosen when the stack is zero, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn eligible_seat_absent_is_chosen(stack: u64)
+        -> (result: bool)
+        ensures
+            result == (stack == 0),
+    {
+        stack == 0
     }
 }

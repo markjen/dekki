@@ -1708,8 +1708,13 @@ impl Holdem {
             state.stacks[index] = stack;
             // A seat with no chips sits out: mark it folded so it is not
             // a contender for the pot or showdown (it holds no cards).
-            // Eligibility is the Verus-proved `seat_is_eligible` (#79).
-            state.folded[index] = !dekki_ledger::seat_is_eligible(stack);
+            // The absent eligible-seat branch is the Verus-proved
+            // `eligible_seat_absent_is_chosen` (#79): chosen exactly
+            // when the seat holds no chips, and never otherwise, so
+            // the sit-out marking keys on the proved predicate rather
+            // than the bare negation of `seat_is_eligible`, whose
+            // exact negation over the same stack it is.
+            state.folded[index] = dekki_ledger::eligible_seat_absent_is_chosen(stack);
         }
 
         let (small_seat, big_seat) = Self::blind_seats(button, &eligible, seats);
