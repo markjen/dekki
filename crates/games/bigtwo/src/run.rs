@@ -2296,6 +2296,146 @@ impl BigTwoRun {
         Some(self.validated_midpoint_position_counts()?[seat_index(seat)])
     }
 
+    /// Ceiling midpoint of the maximum and minimum
+    /// occupied finishing-position counts per seat for
+    /// the whole run, in seat order: each entry is the
+    /// average of that seat's largest and smallest
+    /// nonzero placement-row entries, rounded up —
+    /// exactly the ceiling of ([`Self::max_position_counts`] +
+    /// [`Self::min_position_counts`]) / 2 — or `None`
+    /// when it has no genuine recorded hand yet.
+    /// [`Self::midpoint_position_counts`] rounds that
+    /// average down, so the two agree when the extremes
+    /// sum to an even number and this entry is one more
+    /// when the sum is odd, leaving a caller rendering
+    /// the centre of the spread the choice of rounding
+    /// direction without recomputing the extremes;
+    /// unoccupied positions do not drag it down. The
+    /// ceiling midpoint always lies between the minimum
+    /// and the maximum inclusive: it equals both when
+    /// every occupied position has occurred equally
+    /// often (including a single recorded hand, and a
+    /// seat that has finished in the same position every
+    /// time), and twice it is the
+    /// [`Self::sum_position_counts`] entry or one more
+    /// when that sum is odd. It is computed as the
+    /// minimum plus half the range rounded up, so it
+    /// cannot overflow. Validation matches
+    /// [`Self::position_counts`]: only recorded results
+    /// genuine under either ending count (the ending may
+    /// be toggled between hands, #550), and a run whose
+    /// numbering disagrees with its results, or whose
+    /// recorded results disagree with the hands it
+    /// folded (see [`Self::folded_history_is_consistent`]),
+    /// reports `None` for every seat.
+    #[must_use]
+    pub fn ceiling_midpoint_position_counts(&self) -> [Option<u32>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for ((count, max), min) in counts
+            .iter_mut()
+            .zip(self.max_position_counts())
+            .zip(self.min_position_counts())
+        {
+            *count = match (max, min) {
+                (Some(max), Some(min)) => {
+                    let range = max - min;
+                    Some(min + range / 2 + range % 2)
+                }
+                _ => None,
+            };
+        }
+        counts
+    }
+
+    /// The ceiling midpoint of the maximum and minimum
+    /// occupied finishing-position counts of `seat`
+    /// across the run: exactly the `seat` entry of
+    /// [`Self::ceiling_midpoint_position_counts`], with
+    /// the same validation — only genuine recorded
+    /// results count, and a numbering- or
+    /// folded-history-inconsistent run reports no count
+    /// for any seat. The outer `Option` says whether
+    /// `seat` exists at all and the inner one whether
+    /// it has a genuine recorded hand yet, so a fresh
+    /// run reports `Some(None)` for every seat. Indexing
+    /// `ceiling_midpoint_position_counts()` by
+    /// `seat.0 - 1` unchecked panics for a seat that does
+    /// not exist; like [`Self::midpoint_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// ceiling-midpoint-position count.
+    #[must_use]
+    pub fn ceiling_midpoint_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.ceiling_midpoint_position_counts()[seat_index(seat)])
+    }
+
+    /// Ceiling midpoints of the maximum and minimum
+    /// occupied finishing-position counts per seat for
+    /// the whole run, strictly validated: exactly
+    /// [`Self::ceiling_midpoint_position_counts`], or no
+    /// counts at all. That helper filters a recorded
+    /// result not genuine under either ending out of the
+    /// scan and reports `[None; 4]` for a run whose
+    /// numbering or folded history disowns its results,
+    /// so its answer for a disowned run is
+    /// indistinguishable from a fresh run's — a caller
+    /// rendering or persisting the counts cannot tell
+    /// "no hands yet" from "this history cannot be
+    /// trusted". Like
+    /// [`Self::validated_midpoint_position_counts`], this
+    /// reports no counts when the numbering disagrees
+    /// with the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded;
+    /// a fresh run reports `Some([None; 4])`, and a
+    /// genuine run's counts are exactly
+    /// [`Self::ceiling_midpoint_position_counts`] (every
+    /// recorded result counts, so once a hand has
+    /// completed every seat has a count).
+    #[must_use]
+    pub fn validated_ceiling_midpoint_position_counts(
+        &self,
+    ) -> Option<[Option<u32>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.ceiling_midpoint_position_counts())
+    }
+
+    /// The ceiling midpoint of the maximum and minimum
+    /// occupied finishing-position counts of `seat`
+    /// across the run, strictly validated: exactly the
+    /// `seat` entry of
+    /// [`Self::validated_ceiling_midpoint_position_counts`],
+    /// or no count at all.
+    /// [`Self::ceiling_midpoint_position_count_for`]
+    /// filters a recorded result not genuine under either
+    /// ending out of the scan and reports `Some(None)`
+    /// for a run whose numbering or folded history
+    /// disowns its results, so its answer for a disowned
+    /// run is indistinguishable from a fresh run's — a
+    /// caller rendering or persisting one seat's count
+    /// cannot tell "no hands yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_ceiling_midpoint_position_counts`],
+    /// this reports no count when the numbering
+    /// disagrees with the results, when any recorded
+    /// result is not genuine under either ending, or
+    /// when the recorded results disagree with the hands
+    /// this run folded; a fresh run reports `Some(None)`
+    /// for every seat, and a genuine run's count is
+    /// exactly [`Self::ceiling_midpoint_position_count_for`].
+    /// Like [`Self::ceiling_midpoint_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// ceiling-midpoint-position count.
+    #[must_use]
+    pub fn validated_ceiling_midpoint_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_ceiling_midpoint_position_counts()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -22740,6 +22880,162 @@ mod tests {
         assert_eq!(skipped.midpoint_position_counts(), [None; 4]);
         assert_eq!(skipped.midpoint_position_count_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_midpoint_position_counts(), None);
+    }
+
+    #[test]
+    fn ceiling_midpoint_position_counts_report_each_seats_occupied_count_extremes_ceiling_midpoint()
+    {
+        // Fresh run: no seat has a count yet, and a non-seat
+        // has none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.ceiling_midpoint_position_counts(), [None; 4]);
+        assert_eq!(
+            fresh.validated_ceiling_midpoint_position_counts(),
+            Some([None; 4])
+        );
+        assert_eq!(
+            fresh.ceiling_midpoint_position_count_for(Seat(1)),
+            Some(None)
+        );
+        assert_eq!(
+            fresh.validated_ceiling_midpoint_position_count_for(Seat(4)),
+            Some(None)
+        );
+        assert_eq!(fresh.ceiling_midpoint_position_count_for(Seat(0)), None);
+        assert_eq!(fresh.ceiling_midpoint_position_count_for(Seat(5)), None);
+        assert_eq!(
+            fresh.validated_ceiling_midpoint_position_count_for(Seat(5)),
+            None
+        );
+
+        // Five genuine hands, covering both endings (the
+        // `midpoint_position_counts` fixture): maxima are
+        // [3, 2, 2, 3] and minima [2, 1, 1, 2], so every
+        // pair of extremes sums to an odd number and the
+        // ceiling midpoints [3, 2, 2, 3] are each one more
+        // than the floor midpoints [2, 1, 1, 2].
+        // Unoccupied positions do not drag any ceiling
+        // midpoint down.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 6,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(3), Some(2), Some(2), Some(3)];
+        assert_eq!(run.ceiling_midpoint_position_counts(), expected);
+        assert_eq!(
+            run.validated_ceiling_midpoint_position_counts(),
+            Some(expected)
+        );
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.ceiling_midpoint_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_ceiling_midpoint_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The ceiling midpoint is exactly the average of
+        // the maximum and minimum for each seat rounded
+        // up, lies between them inclusive, is the floor
+        // midpoint or one more, and twice it is the sum
+        // of the extremes or one more.
+        for ((((ceiling, midpoint), sum), max), min) in run
+            .ceiling_midpoint_position_counts()
+            .iter()
+            .zip(run.midpoint_position_counts())
+            .zip(run.sum_position_counts())
+            .zip(run.max_position_counts())
+            .zip(run.min_position_counts())
+        {
+            let (max, min) = (max.expect("max"), min.expect("min"));
+            let ceiling = ceiling.expect("ceiling midpoint");
+            assert_eq!(ceiling, (max + min).div_ceil(2));
+            assert!(min <= ceiling && ceiling <= max);
+            let midpoint = midpoint.expect("midpoint");
+            assert!(ceiling == midpoint || ceiling == midpoint + 1);
+            let sum = sum.expect("sum");
+            assert!(2 * ceiling == sum || 2 * ceiling == sum + 1);
+        }
+
+        // A single genuine hand leaves each seat's ceiling
+        // midpoint at one: its one occupied position is
+        // both the maximum and the minimum, each counted
+        // once, so the extremes sum evenly and it agrees
+        // with the floor midpoint.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.ceiling_midpoint_position_counts(), [Some(1); 4]);
+        assert_eq!(
+            single.validated_ceiling_midpoint_position_counts(),
+            Some([Some(1); 4])
+        );
+
+        // The same order dealt three times: every seat has
+        // finished in the same position every time, so the
+        // maximum equals the minimum and the ceiling
+        // midpoint is that count.
+        let same = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(same.ceiling_midpoint_position_counts(), [Some(3); 4]);
+        assert_eq!(
+            same.validated_ceiling_midpoint_position_counts(),
+            Some([Some(3); 4])
+        );
+
+        // A recorded result genuine under neither ending
+        // counts for nobody (as in
+        // `midpoint_position_counts`), and the validated
+        // form refuses the run outright.
+        let mut mixed = same.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.ceiling_midpoint_position_counts(), [Some(3); 4]);
+        assert_eq!(mixed.validated_ceiling_midpoint_position_counts(), None);
+        assert_eq!(
+            mixed.validated_ceiling_midpoint_position_count_for(Seat(1)),
+            None
+        );
+
+        // Numbering that disagrees with the results disowns
+        // them all.
+        let mut skipped = same.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.ceiling_midpoint_position_counts(), [None; 4]);
+        assert_eq!(
+            skipped.ceiling_midpoint_position_count_for(Seat(3)),
+            Some(None)
+        );
+        assert_eq!(skipped.validated_ceiling_midpoint_position_counts(), None);
     }
 
     #[test]
