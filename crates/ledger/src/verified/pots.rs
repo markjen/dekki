@@ -15581,3 +15581,70 @@ verus! {
         multiple_contenders_remain
     }
 }
+
+/// Whether the last-full-raise
+/// reset step is chosen in
+/// the Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when multiple
+/// contenders remain
+/// (`multiple_contenders_remain`),
+/// so this step restores
+/// `last_full_raise` to the
+/// big blind as the street
+/// reset continues,
+/// immediately after the
+/// current-bet reset. The
+/// fold-win branch earlier
+/// in `close_streets`
+/// returns when a sole
+/// contender remains, so
+/// multiple contenders
+/// necessarily remain when
+/// this step runs and the
+/// reset is always chosen.
+/// When multiple contenders
+/// do not remain the reset
+/// is never chosen. The
+/// Hold'em module calls
+/// this for its production
+/// last-full-raise reset
+/// gating decision, so
+/// restoring
+/// `last_full_raise` keys
+/// on the proved predicate
+/// directly rather than the
+/// bare
+/// multiple-contenders-remain
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`close_streets_current_bet_reset_is_chosen`],
+/// its sibling among the
+/// close-streets gates, in
+/// the street reset it
+/// continues.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_last_full_raise_reset_is_chosen(
+    multiple_contenders_remain: bool,
+) -> bool {
+    multiple_contenders_remain
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the last-full-raise reset step
+// being chosen to exactly multiple contenders remaining
+// (which the fold-win branch earlier in `close_streets`
+// has established by returning for a sole contender) —
+// chosen when the multiple-contenders-remain half is
+// true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_last_full_raise_reset_is_chosen(multiple_contenders_remain: bool)
+        -> (result: bool)
+        ensures
+            result == multiple_contenders_remain,
+    {
+        multiple_contenders_remain
+    }
+}
