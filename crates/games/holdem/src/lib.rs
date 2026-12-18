@@ -3549,7 +3549,42 @@ impl Holdem {
                     return Ok(());
                 }
             } else if dekki_ledger::all_in_runout_is_chosen(resumes) {
-                // All-in runout: the new street closes at once.
+                // The runout-continuation step is
+                // gated by the Verus-proved
+                // `close_streets_runout_continuation_is_chosen`
+                // (#79): chosen exactly when
+                // betting does not resume on
+                // the newly advanced street,
+                // and never otherwise, so
+                // falling through to the next
+                // loop iteration to close the
+                // new street at once keys on
+                // the proved predicate rather
+                // than the bare
+                // betting-does-not-resume half,
+                // whose exact value it is.
+                // The all-in runout branch
+                // around it is only entered
+                // when betting does not
+                // resume, so that half is
+                // necessarily true here and
+                // the continuation decision is
+                // unchanged. The gate's
+                // not-chosen arm is
+                // unreachable here and falls
+                // through to the next loop
+                // iteration defensively.
+                if dekki_ledger::close_streets_runout_continuation_is_chosen(!resumes) {
+                    // All-in runout: the new street closes at once.
+                } else {
+                    // Unreachable: the all-in runout
+                    // branch is only entered when betting
+                    // does not resume.
+                    debug_assert!(
+                        false,
+                        "runout-continuation gate fell through: resumes={resumes}"
+                    );
+                }
             } else {
                 // Unreachable: the betting-resumption
                 // branch above fixes the betting-resumes
