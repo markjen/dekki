@@ -83,7 +83,8 @@ use dekki_ledger::{
     live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
     live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
-    may_raise_reopening_scan_is_chosen, min_full_wager_target, multiway_blind_seats_is_chosen,
+    may_raise_reopening_scan_is_chosen, min_full_wager_target,
+    move_to_pot_street_bet_credit_is_chosen, multiway_blind_seats_is_chosen,
     multiway_first_actor_is_chosen, next_clockwise_seat, next_last_full_raise,
     not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen, odd_chip_distance,
     offered_all_in_total, open_run_flush_absent_is_chosen, open_run_is_flushed,
@@ -7832,4 +7833,21 @@ fn current_pots_winners_clearing_iteration_is_chosen_exactly_when_the_decomposit
     // failed one never does.
     assert!(current_pots_winners_clearing_iteration_is_chosen(true));
     assert!(!current_pots_winners_clearing_iteration_is_chosen(false));
+}
+
+#[test]
+fn move_to_pot_street_bet_credit_is_chosen_exactly_when_the_stack_debit_succeeds() {
+    // The Verus contract (#79) pins the
+    // street-bet credit step being
+    // chosen to exactly the stack debit
+    // having succeeded. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls for its
+    // street-bet credit gating in
+    // `Holdem::move_to_pot`: a
+    // successful stack debit always
+    // credits the street bet, and a
+    // refused one never does.
+    assert!(move_to_pot_street_bet_credit_is_chosen(true));
+    assert!(!move_to_pot_street_bet_credit_is_chosen(false));
 }
