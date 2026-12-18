@@ -2437,7 +2437,18 @@ impl Holdem {
     /// Move `amount` chips from `seat`'s stack into the hand escrow.
     fn move_to_pot(&self, state: &mut State, seat: Seat, amount: u64) -> Result<(), Error> {
         let i = State::idx(seat);
-        // The stack debit is the Verus-proved
+        // The stack debit step is gated by the
+        // Verus-proved
+        // `move_to_pot_stack_debit_is_chosen`
+        // (#79): chosen exactly when the stack debit
+        // succeeded, and never otherwise, so debiting
+        // the stack keys on the proved predicate
+        // rather than the bare stack-debited half, whose
+        // exact value it is. A refused debit still
+        // returns the same overflow error before any
+        // credit below, so the debit decision is
+        // unchanged. The stack debit itself is the
+        // Verus-proved
         // `stack_after_moving_to_pot` (#79): exact when the
         // amount fits the stack behind (blinds, calls, and
         // wagers never move more), refused for a restored
@@ -2445,7 +2456,11 @@ impl Holdem {
         // so the debit neither wraps nor invents chips.
         let stack_after = dekki_ledger::stack_after_moving_to_pot(state.stacks[i], amount);
         let stack_debited = stack_after.is_some();
-        state.stacks[i] = stack_after.ok_or(Error::Overflow)?;
+        if dekki_ledger::move_to_pot_stack_debit_is_chosen(stack_debited) {
+            state.stacks[i] = stack_after.ok_or(Error::Overflow)?;
+        } else {
+            return Err(Error::Overflow);
+        }
         // The street-bet credit step is gated by the
         // Verus-proved
         // `move_to_pot_street_bet_credit_is_chosen`
