@@ -19321,7 +19321,7 @@ mod tests {
             restored_prefix: None,
         };
         // Seats 1-3 have each won a hand; seat 4's nearest the
-        // front is its 2nd place in the first hand.
+        // front is its 2nd place in the second hand.
         let expected = [Some(1), Some(1), Some(1), Some(2)];
         assert_eq!(run.best_positions(), expected);
         assert_eq!(run.validated_best_positions(), Some(expected));
