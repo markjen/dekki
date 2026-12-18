@@ -1749,6 +1749,138 @@ impl BigTwoRun {
         Some(self.validated_sum_position_counts()?[seat_index(seat)])
     }
 
+    /// Product of the maximum and minimum occupied
+    /// finishing-position counts per seat for the whole
+    /// run, in seat order: each entry is the product of
+    /// that seat's largest and smallest nonzero
+    /// placement-row entries — exactly
+    /// [`Self::max_position_counts`] times
+    /// [`Self::min_position_counts`] — or `None` when it
+    /// has no genuine recorded hand yet. Those helpers
+    /// name how strongly a seat's most and least habitual
+    /// occupied positions are spread,
+    /// [`Self::range_position_counts`] how uneven that
+    /// spread is, and [`Self::sum_position_counts`] the
+    /// combined weight of the two extremes, leaving a
+    /// caller rendering their joint weight to multiply
+    /// them; this is that product, so unoccupied
+    /// positions do not drag it down. A product of 1
+    /// means the most and least habitual occupied
+    /// positions have each occurred exactly once
+    /// (including a single recorded hand), and a product
+    /// equal to the square of the number of genuine
+    /// recorded hands means the seat has finished in the
+    /// same position every time. The product is at least
+    /// 1 and never exceeds the square of the number of
+    /// genuine recorded hands; the multiplication
+    /// saturates, mirroring the addition in
+    /// [`Self::sum_position_counts`]. Validation matches
+    /// [`Self::position_counts`]: only recorded results
+    /// genuine under either ending count (the ending may
+    /// be toggled between hands, #550), and a run whose
+    /// numbering disagrees with its results, or whose
+    /// recorded results disagree with the hands it folded
+    /// (see [`Self::folded_history_is_consistent`]),
+    /// reports `None` for every seat.
+    #[must_use]
+    pub fn product_position_counts(&self) -> [Option<u32>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for ((count, max), min) in counts
+            .iter_mut()
+            .zip(self.max_position_counts())
+            .zip(self.min_position_counts())
+        {
+            *count = match (max, min) {
+                (Some(max), Some(min)) => Some(max.saturating_mul(min)),
+                _ => None,
+            };
+        }
+        counts
+    }
+
+    /// The product of the maximum and minimum occupied
+    /// finishing-position counts of `seat` across the
+    /// run: exactly the `seat` entry of
+    /// [`Self::product_position_counts`], with the same
+    /// validation — only genuine recorded results count,
+    /// and a numbering- or folded-history-inconsistent
+    /// run reports no count for any seat. The outer
+    /// `Option` says whether `seat` exists at all and the
+    /// inner one whether it has a genuine recorded hand
+    /// yet, so a fresh run reports `Some(None)` for every
+    /// seat. Indexing `product_position_counts()` by
+    /// `seat.0 - 1` unchecked panics for a seat that does
+    /// not exist; like [`Self::sum_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// product-position count.
+    #[must_use]
+    pub fn product_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.product_position_counts()[seat_index(seat)])
+    }
+
+    /// Products of the maximum and minimum occupied
+    /// finishing-position counts per seat for the whole
+    /// run, strictly validated: exactly
+    /// [`Self::product_position_counts`], or no counts at
+    /// all. That helper filters a recorded result not
+    /// genuine under either ending out of the scan and
+    /// reports `[None; 4]` for a run whose numbering or
+    /// folded history disowns its results, so its answer
+    /// for a disowned run is indistinguishable from a
+    /// fresh run's — a caller rendering or persisting the
+    /// counts cannot tell "no hands yet" from "this
+    /// history cannot be trusted". Like
+    /// [`Self::validated_sum_position_counts`], this
+    /// reports no counts when the numbering disagrees
+    /// with the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some([None; 4])`, and a genuine
+    /// run's counts are exactly
+    /// [`Self::product_position_counts`] (every recorded
+    /// result counts, so once a hand has completed every
+    /// seat has a count).
+    #[must_use]
+    pub fn validated_product_position_counts(&self) -> Option<[Option<u32>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.product_position_counts())
+    }
+
+    /// The product of the maximum and minimum occupied
+    /// finishing-position counts of `seat` across the
+    /// run, strictly validated: exactly the `seat` entry
+    /// of [`Self::validated_product_position_counts`], or
+    /// no count at all. [`Self::product_position_count_for`]
+    /// filters a recorded result not genuine under either
+    /// ending out of the scan and reports `Some(None)`
+    /// for a run whose numbering or folded history
+    /// disowns its results, so its answer for a disowned
+    /// run is indistinguishable from a fresh run's — a
+    /// caller rendering or persisting one seat's count
+    /// cannot tell "no hands yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_product_position_counts`], this
+    /// reports no count when the numbering disagrees with
+    /// the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some(None)` for every seat, and
+    /// a genuine run's count is exactly
+    /// [`Self::product_position_count_for`]. Like
+    /// [`Self::product_position_count_for`], a `seat`
+    /// that is not one of the four seats has no
+    /// product-position count.
+    #[must_use]
+    pub fn validated_product_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_product_position_counts()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -21693,6 +21825,124 @@ mod tests {
         assert_eq!(skipped.sum_position_counts(), [None; 4]);
         assert_eq!(skipped.sum_position_count_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_sum_position_counts(), None);
+    }
+
+    #[test]
+    fn product_position_counts_report_each_seats_occupied_count_extremes_product() {
+        // Fresh run: no seat has a count yet, and a non-seat
+        // has none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.product_position_counts(), [None; 4]);
+        assert_eq!(fresh.validated_product_position_counts(), Some([None; 4]));
+        assert_eq!(fresh.product_position_count_for(Seat(1)), Some(None));
+        assert_eq!(
+            fresh.validated_product_position_count_for(Seat(4)),
+            Some(None)
+        );
+        assert_eq!(fresh.product_position_count_for(Seat(0)), None);
+        assert_eq!(fresh.product_position_count_for(Seat(5)), None);
+        assert_eq!(fresh.validated_product_position_count_for(Seat(5)), None);
+
+        // Five genuine hands, covering both endings (the
+        // `sum_position_counts` fixture): maxima are
+        // [3, 2, 2, 3] and minima [2, 1, 1, 2], so the
+        // extremes multiply to [6, 2, 2, 6]. Unoccupied
+        // positions do not drag any product down.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 6,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(6), Some(2), Some(2), Some(6)];
+        assert_eq!(run.product_position_counts(), expected);
+        assert_eq!(run.validated_product_position_counts(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.product_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_product_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The product is exactly maximum times minimum for
+        // each seat, at least one and at most the square of
+        // the hand count.
+        for ((product, max), min) in run
+            .product_position_counts()
+            .iter()
+            .zip(run.max_position_counts())
+            .zip(run.min_position_counts())
+        {
+            assert_eq!(*product, Some(max.expect("max") * min.expect("min")));
+            assert!(product.expect("product") >= 1);
+            assert!(product.expect("product") <= 25);
+        }
+
+        // A single genuine hand leaves each seat's product
+        // at one: its one occupied position is both the
+        // maximum and the minimum, each counted once.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.product_position_counts(), [Some(1); 4]);
+        assert_eq!(
+            single.validated_product_position_counts(),
+            Some([Some(1); 4])
+        );
+
+        // The same order dealt three times: every seat has
+        // finished in the same position every time, so the
+        // product is the square of the hand count.
+        let same = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(same.product_position_counts(), [Some(9); 4]);
+        assert_eq!(same.validated_product_position_counts(), Some([Some(9); 4]));
+
+        // A recorded result genuine under neither ending
+        // counts for nobody (as in `sum_position_counts`),
+        // and the validated form refuses the run outright.
+        let mut mixed = same.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.product_position_counts(), [Some(9); 4]);
+        assert_eq!(mixed.validated_product_position_counts(), None);
+        assert_eq!(mixed.validated_product_position_count_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns
+        // them all.
+        let mut skipped = same.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.product_position_counts(), [None; 4]);
+        assert_eq!(skipped.product_position_count_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_product_position_counts(), None);
     }
 
     #[test]
