@@ -15779,3 +15779,67 @@ verus! {
         multiple_contenders_remain
     }
 }
+
+/// Whether the river-aggressor
+/// reset step is chosen in
+/// the Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when the closing
+/// street is not the river
+/// (`street_is_not_river`), so
+/// this step clears
+/// `river_aggressor` as the
+/// next street starts,
+/// immediately after the
+/// river-showdown branch. The
+/// river branch earlier in
+/// `close_streets` returns to
+/// showdown when the closing
+/// street is the river, so it
+/// is necessarily not the
+/// river when this step runs
+/// and the reset is always
+/// chosen. When the closing
+/// street is the river the
+/// reset is never chosen, so
+/// `river_aggressor` survives
+/// to order the showdown
+/// reveal. The Hold'em module
+/// calls this for its
+/// production river-aggressor
+/// reset gating decision, so
+/// clearing `river_aggressor`
+/// keys on the proved
+/// predicate directly rather
+/// than the bare
+/// street-is-not-river half,
+/// whose exact value this
+/// predicate carries through.
+/// It follows
+/// [`close_streets_last_aggressor_reset_is_chosen`],
+/// its sibling among the
+/// close-streets gates, in
+/// the street reset it
+/// continues.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_river_aggressor_reset_is_chosen(street_is_not_river: bool) -> bool {
+    street_is_not_river
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the river-aggressor reset step
+// being chosen to exactly the closing street not being
+// the river (which the river-showdown branch earlier in
+// `close_streets` has established by returning to
+// showdown for a river close) — chosen when the
+// street-is-not-river half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_river_aggressor_reset_is_chosen(street_is_not_river: bool)
+        -> (result: bool)
+        ensures
+            result == street_is_not_river,
+    {
+        street_is_not_river
+    }
+}
