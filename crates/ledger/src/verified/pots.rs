@@ -14453,3 +14453,57 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the winners-clearing
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::current_pots`:
+/// exactly when the
+/// contributions decomposed
+/// (`decomposed`), so the
+/// decomposed pots are
+/// returned with their winners
+/// cleared for the mid-hand
+/// view. When the
+/// contributions did not
+/// decompose there are no
+/// decomposed pots whose
+/// winners could be cleared,
+/// and the clearing is never
+/// chosen. The Hold'em module
+/// calls this for its
+/// production winners-clearing
+/// gating decision, so gating
+/// that clearing keys on the
+/// proved predicate directly
+/// rather than the bare
+/// decomposed half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`excess_entry_assignment_is_chosen`],
+/// its sibling among the
+/// absent-branch gates, and
+/// sits beside
+/// [`current_pots_decomposition_is_chosen`]
+/// in the decomposition
+/// branch it gates within.
+#[cfg(not(dekki_verus))]
+pub const fn current_pots_winners_clearing_is_chosen(decomposed: bool) -> bool {
+    decomposed
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the winners-clearing step
+// being chosen to exactly the contributions having
+// decomposed — chosen when the decomposed half is true,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn current_pots_winners_clearing_is_chosen(decomposed: bool)
+        -> (result: bool)
+        ensures
+            result == decomposed,
+    {
+        decomposed
+    }
+}
