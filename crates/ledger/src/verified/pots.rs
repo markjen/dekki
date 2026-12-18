@@ -13439,3 +13439,57 @@ verus! {
         is_ranked
     }
 }
+
+/// Whether the absent
+/// empty-showdown branch is
+/// chosen in the Hold'em
+/// module's
+/// `evaluate_showdown`:
+/// exactly when at least one
+/// contender was ranked, so
+/// it proceeds to show order
+/// and reveal instead of
+/// returning the empty
+/// result. With no ranked
+/// contender the empty
+/// result is returned
+/// instead. The Hold'em
+/// module calls this for its
+/// production empty-showdown
+/// decision inside
+/// `evaluate_showdown`, so
+/// proceeding to show order
+/// and reveal keys on the
+/// proved predicate directly
+/// rather than the bare
+/// fallthrough after the
+/// empty-showdown branch,
+/// whose exact negation this
+/// predicate carries through.
+/// It complements
+/// [`empty_showdown_is_chosen`],
+/// the sibling over the same
+/// ranked half, and follows
+/// [`show_seat_drop_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn empty_showdown_absent_is_chosen(has_ranked_contender: bool) -> bool {
+    has_ranked_contender
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent empty-showdown
+// branch being chosen to exactly at least one contender
+// being ranked — chosen when the ranked half holds, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn empty_showdown_absent_is_chosen(has_ranked_contender: bool)
+        -> (result: bool)
+        ensures
+            result == has_ranked_contender,
+    {
+        has_ranked_contender
+    }
+}

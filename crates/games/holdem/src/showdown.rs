@@ -246,10 +246,36 @@ pub fn evaluate_showdown(
     // `empty_showdown_is_chosen` (#79): chosen exactly when
     // no contender was ranked, and never otherwise, so the
     // early return keys on the proved predicate rather than
-    // the bare negation of `has_ranked_contender`.
-    if dekki_ledger::empty_showdown_is_chosen(dekki_ledger::has_ranked_contender(crate::count_u64(
-        ranked.len(),
-    ))) {
+    // the bare negation of `has_ranked_contender`. The absent
+    // empty-showdown branch is likewise the Verus-proved
+    // `empty_showdown_absent_is_chosen` (#79): chosen
+    // exactly when at least one contender was ranked, and
+    // never otherwise, so proceeding to show order and
+    // reveal keys on the proved predicate rather than the
+    // bare fallthrough after the empty-showdown branch.
+    // The trailing `else` is reached only if a contender
+    // both was and was not ranked, which
+    // `empty_showdown_is_chosen` excludes, so it is
+    // unreachable and likewise returns the empty result
+    // defensively.
+    let has_ranked = dekki_ledger::has_ranked_contender(crate::count_u64(ranked.len()));
+    if dekki_ledger::empty_showdown_is_chosen(has_ranked) {
+        return Ok(ShowdownResult {
+            ranks: Vec::new(),
+            order: Vec::new(),
+            shown: Vec::new(),
+            mucked: Vec::new(),
+            all_in,
+        });
+    } else if dekki_ledger::empty_showdown_absent_is_chosen(has_ranked) {
+        // At least one ranked contender: proceed to show order/reveal.
+    } else {
+        // Unreachable: the empty-showdown branch above
+        // determines the ranked half true here.
+        debug_assert!(
+            false,
+            "empty-showdown branch choice fell through: has_ranked={has_ranked}"
+        );
         return Ok(ShowdownResult {
             ranks: Vec::new(),
             order: Vec::new(),
