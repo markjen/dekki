@@ -14559,3 +14559,56 @@ verus! {
         decomposed
     }
 }
+
+/// Whether the decomposed-pots
+/// extraction step is chosen in
+/// the Hold'em module's
+/// `Holdem::current_pots`:
+/// exactly when the
+/// contributions decomposed
+/// (`decomposed`), so the
+/// decomposed pots are
+/// extracted for the mid-hand
+/// view. When the
+/// contributions did not
+/// decompose there are no
+/// decomposed pots to extract,
+/// and the extraction is never
+/// chosen. The Hold'em module
+/// calls this for its
+/// production decomposed-pots
+/// extraction gating decision,
+/// so gating that extraction
+/// keys on the proved
+/// predicate directly rather
+/// than the bare decomposed
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`current_pots_decomposed_return_is_chosen`],
+/// its sibling among the
+/// current-pots gates, and
+/// sits beside
+/// [`current_pots_decomposition_is_chosen`]
+/// in the decomposition
+/// branch it gates within.
+#[cfg(not(dekki_verus))]
+pub const fn current_pots_decomposed_extraction_is_chosen(decomposed: bool) -> bool {
+    decomposed
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the decomposed-pots extraction
+// step being chosen to exactly the contributions having
+// decomposed — chosen when the decomposed half is true,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn current_pots_decomposed_extraction_is_chosen(decomposed: bool)
+        -> (result: bool)
+        ensures
+            result == decomposed,
+    {
+        decomposed
+    }
+}
