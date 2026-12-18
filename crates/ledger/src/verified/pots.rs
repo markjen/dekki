@@ -14346,3 +14346,57 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the excess-return
+/// computation branch is
+/// chosen in the Hold'em
+/// module's
+/// `Holdem::current_pots`:
+/// exactly when an uncalled
+/// excess is present
+/// (`has_excess`), so
+/// computing
+/// `contribution_after_excess_return`
+/// for the located
+/// contribution entry is
+/// computed for the virtual
+/// return. With no excess
+/// the computation is never
+/// computed; the absent
+/// computation is what keeps
+/// that computation
+/// unreachable when no excess
+/// exists. The Hold'em module
+/// calls this for its
+/// production computation
+/// gating decision, so
+/// gating that computation
+/// keys on the proved
+/// predicate directly rather
+/// than the bare
+/// excess-presence half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`excess_contribution_update_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn excess_return_computation_is_chosen(has_excess: bool) -> bool {
+    has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the excess-return computation
+// branch being chosen to exactly an excess being present —
+// chosen when the excess half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_return_computation_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == has_excess,
+    {
+        has_excess
+    }
+}
