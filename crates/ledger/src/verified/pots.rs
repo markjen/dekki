@@ -15971,3 +15971,67 @@ verus! {
         street_is_not_river
     }
 }
+
+/// Whether the BoardDealt
+/// event step is chosen in
+/// the Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when the closing
+/// street is not the river
+/// (`street_is_not_river`), so
+/// this step records the
+/// `BoardDealt` event for the
+/// newly advanced street,
+/// immediately after the
+/// board deal. The river
+/// branch earlier in
+/// `close_streets` returns to
+/// showdown when the closing
+/// street is the river, so it
+/// is necessarily not the
+/// river when this step runs
+/// and the BoardDealt event
+/// is always chosen. When the
+/// closing street is the
+/// river the BoardDealt event
+/// is never chosen, so no
+/// board-dealt event is
+/// recorded past the river.
+/// The Hold'em module calls
+/// this for its production
+/// BoardDealt-event gating
+/// decision, so recording the
+/// event keys on the proved
+/// predicate directly rather
+/// than the bare
+/// street-is-not-river half,
+/// whose exact value this
+/// predicate carries through.
+/// It follows
+/// [`close_streets_board_deal_is_chosen`],
+/// its sibling among the
+/// close-streets gates, in
+/// the board deal it
+/// continues.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_board_dealt_event_is_chosen(street_is_not_river: bool) -> bool {
+    street_is_not_river
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the BoardDealt event step
+// being chosen to exactly the closing street not being
+// the river (which the river-showdown branch earlier in
+// `close_streets` has established by returning to
+// showdown for a river close) — chosen when the
+// street-is-not-river half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_board_dealt_event_is_chosen(street_is_not_river: bool)
+        -> (result: bool)
+        ensures
+            result == street_is_not_river,
+    {
+        street_is_not_river
+    }
+}

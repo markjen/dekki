@@ -3407,9 +3407,44 @@ impl Holdem {
                 debug_assert!(false, "board-deal gate fell through: is_river={is_river}");
                 self.deal_board(state, cards)?;
             }
-            events.push(Event::BoardDealt {
-                street: state.street,
-            });
+            // The BoardDealt event step is
+            // gated by the Verus-proved
+            // `close_streets_board_dealt_event_is_chosen`
+            // (#79): chosen exactly when
+            // the closing street is not
+            // the river, and never
+            // otherwise, so recording the
+            // BoardDealt event for the
+            // newly advanced street keys
+            // on the proved predicate
+            // rather than the bare
+            // street-is-not-river half,
+            // whose exact value it is.
+            // The river-showdown branch
+            // above returns for a river
+            // close, so that half is
+            // necessarily true here and
+            // the BoardDealt-event
+            // decision is unchanged. The
+            // gate's not-chosen arm is
+            // unreachable here and
+            // records the event
+            // defensively.
+            if dekki_ledger::close_streets_board_dealt_event_is_chosen(!is_river) {
+                events.push(Event::BoardDealt {
+                    street: state.street,
+                });
+            } else {
+                // Unreachable: the river-showdown branch
+                // above returns for a river close.
+                debug_assert!(
+                    false,
+                    "board-dealt-event gate fell through: is_river={is_river}"
+                );
+                events.push(Event::BoardDealt {
+                    street: state.street,
+                });
+            }
             // The resume-versus-runout decision is the
             // Verus-proved `betting_resumes` (#79): the model's
             // `CloseStreet` next-street `NeedsAction` set
