@@ -3476,8 +3476,42 @@ impl Holdem {
             // defensively.
             let resumes = dekki_ledger::betting_resumes(count_u64(state.can_act().len()));
             if dekki_ledger::betting_resumption_is_chosen(resumes) {
-                let first = state.next_clockwise(state.button);
-                state.turn = state.first_clockwise_from(first, &state.needs_action());
+                // The turn-seating step is
+                // gated by the Verus-proved
+                // `close_streets_turn_seating_is_chosen`
+                // (#79): chosen exactly when
+                // betting resumes on the
+                // newly advanced street,
+                // and never otherwise, so
+                // seating the turn at the
+                // first seat needing action
+                // clockwise from the button
+                // keys on the proved
+                // predicate rather than the
+                // bare betting-resumes half,
+                // whose exact value it is.
+                // The betting-resumption
+                // branch around it is only
+                // entered when betting
+                // resumes, so that half is
+                // necessarily true here and
+                // the turn-seating decision
+                // is unchanged. The gate's
+                // not-chosen arm is
+                // unreachable here and
+                // seats the turn
+                // defensively.
+                if dekki_ledger::close_streets_turn_seating_is_chosen(resumes) {
+                    let first = state.next_clockwise(state.button);
+                    state.turn = state.first_clockwise_from(first, &state.needs_action());
+                } else {
+                    // Unreachable: the betting-resumption
+                    // branch is only entered when betting
+                    // resumes.
+                    debug_assert!(false, "turn-seating gate fell through: resumes={resumes}");
+                    let first = state.next_clockwise(state.button);
+                    state.turn = state.first_clockwise_from(first, &state.needs_action());
+                }
                 return Ok(());
             } else if dekki_ledger::all_in_runout_is_chosen(resumes) {
                 // All-in runout: the new street closes at once.
