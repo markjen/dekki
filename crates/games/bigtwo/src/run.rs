@@ -1881,6 +1881,141 @@ impl BigTwoRun {
         Some(self.validated_product_position_counts()?[seat_index(seat)])
     }
 
+    /// Quotient of the maximum and minimum occupied
+    /// finishing-position counts per seat for the whole
+    /// run, in seat order: each entry is the integer
+    /// quotient of that seat's largest nonzero
+    /// placement-row entry divided by its smallest —
+    /// exactly [`Self::max_position_counts`] divided by
+    /// [`Self::min_position_counts`] — or `None` when it
+    /// has no genuine recorded hand yet. Those helpers
+    /// name how strongly a seat's most and least habitual
+    /// occupied positions are spread,
+    /// [`Self::range_position_counts`] how uneven that
+    /// spread is in absolute terms,
+    /// [`Self::sum_position_counts`] the combined weight
+    /// of the two extremes, and
+    /// [`Self::product_position_counts`] their joint
+    /// weight, leaving a caller rendering how many times
+    /// over the most habitual occupied position outweighs
+    /// the least to divide them; this is that quotient,
+    /// so unoccupied positions do not drag it down. A
+    /// quotient of 1 means the maximum is less than twice
+    /// the minimum (including a single recorded hand, and
+    /// a seat that has finished in the same position
+    /// every time), and the quotient grows as the most
+    /// habitual occupied position dominates the least.
+    /// The minimum is at least 1 whenever it exists, so
+    /// the division never divides by zero. The quotient
+    /// is at least 1 and never exceeds the number of
+    /// genuine recorded hands. Validation matches
+    /// [`Self::position_counts`]: only recorded results
+    /// genuine under either ending count (the ending may
+    /// be toggled between hands, #550), and a run whose
+    /// numbering disagrees with its results, or whose
+    /// recorded results disagree with the hands it folded
+    /// (see [`Self::folded_history_is_consistent`]),
+    /// reports `None` for every seat.
+    #[must_use]
+    pub fn quotient_position_counts(&self) -> [Option<u32>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for ((count, max), min) in counts
+            .iter_mut()
+            .zip(self.max_position_counts())
+            .zip(self.min_position_counts())
+        {
+            *count = match (max, min) {
+                (Some(max), Some(min)) => Some(max / min),
+                _ => None,
+            };
+        }
+        counts
+    }
+
+    /// The quotient of the maximum and minimum occupied
+    /// finishing-position counts of `seat` across the
+    /// run: exactly the `seat` entry of
+    /// [`Self::quotient_position_counts`], with the same
+    /// validation — only genuine recorded results count,
+    /// and a numbering- or folded-history-inconsistent
+    /// run reports no count for any seat. The outer
+    /// `Option` says whether `seat` exists at all and the
+    /// inner one whether it has a genuine recorded hand
+    /// yet, so a fresh run reports `Some(None)` for every
+    /// seat. Indexing `quotient_position_counts()` by
+    /// `seat.0 - 1` unchecked panics for a seat that does
+    /// not exist; like [`Self::product_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// quotient-position count.
+    #[must_use]
+    pub fn quotient_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.quotient_position_counts()[seat_index(seat)])
+    }
+
+    /// Quotients of the maximum and minimum occupied
+    /// finishing-position counts per seat for the whole
+    /// run, strictly validated: exactly
+    /// [`Self::quotient_position_counts`], or no counts
+    /// at all. That helper filters a recorded result not
+    /// genuine under either ending out of the scan and
+    /// reports `[None; 4]` for a run whose numbering or
+    /// folded history disowns its results, so its answer
+    /// for a disowned run is indistinguishable from a
+    /// fresh run's — a caller rendering or persisting the
+    /// counts cannot tell "no hands yet" from "this
+    /// history cannot be trusted". Like
+    /// [`Self::validated_product_position_counts`], this
+    /// reports no counts when the numbering disagrees
+    /// with the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some([None; 4])`, and a genuine
+    /// run's counts are exactly
+    /// [`Self::quotient_position_counts`] (every recorded
+    /// result counts, so once a hand has completed every
+    /// seat has a count).
+    #[must_use]
+    pub fn validated_quotient_position_counts(&self) -> Option<[Option<u32>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.quotient_position_counts())
+    }
+
+    /// The quotient of the maximum and minimum occupied
+    /// finishing-position counts of `seat` across the
+    /// run, strictly validated: exactly the `seat` entry
+    /// of [`Self::validated_quotient_position_counts`],
+    /// or no count at all.
+    /// [`Self::quotient_position_count_for`] filters a
+    /// recorded result not genuine under either ending
+    /// out of the scan and reports `Some(None)` for a
+    /// run whose numbering or folded history disowns its
+    /// results, so its answer for a disowned run is
+    /// indistinguishable from a fresh run's — a caller
+    /// rendering or persisting one seat's count cannot
+    /// tell "no hands yet" from "this history cannot be
+    /// trusted". Like
+    /// [`Self::validated_quotient_position_counts`], this
+    /// reports no count when the numbering disagrees with
+    /// the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some(None)` for every seat, and
+    /// a genuine run's count is exactly
+    /// [`Self::quotient_position_count_for`]. Like
+    /// [`Self::quotient_position_count_for`], a `seat`
+    /// that is not one of the four seats has no
+    /// quotient-position count.
+    #[must_use]
+    pub fn validated_quotient_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_quotient_position_counts()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -21943,6 +22078,128 @@ mod tests {
         assert_eq!(skipped.product_position_counts(), [None; 4]);
         assert_eq!(skipped.product_position_count_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_product_position_counts(), None);
+    }
+
+    #[test]
+    fn quotient_position_counts_report_each_seats_occupied_count_extremes_quotient() {
+        // Fresh run: no seat has a count yet, and a non-seat
+        // has none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.quotient_position_counts(), [None; 4]);
+        assert_eq!(fresh.validated_quotient_position_counts(), Some([None; 4]));
+        assert_eq!(fresh.quotient_position_count_for(Seat(1)), Some(None));
+        assert_eq!(
+            fresh.validated_quotient_position_count_for(Seat(4)),
+            Some(None)
+        );
+        assert_eq!(fresh.quotient_position_count_for(Seat(0)), None);
+        assert_eq!(fresh.quotient_position_count_for(Seat(5)), None);
+        assert_eq!(fresh.validated_quotient_position_count_for(Seat(5)), None);
+
+        // Five genuine hands, covering both endings (the
+        // `product_position_counts` fixture): maxima are
+        // [3, 2, 2, 3] and minima [2, 1, 1, 2], so the
+        // extremes divide to [1, 2, 2, 1]. Unoccupied
+        // positions do not drag any quotient down.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 6,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(1), Some(2), Some(2), Some(1)];
+        assert_eq!(run.quotient_position_counts(), expected);
+        assert_eq!(run.validated_quotient_position_counts(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.quotient_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_quotient_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The quotient is exactly maximum divided by
+        // minimum for each seat, at least one and at most
+        // the hand count.
+        for ((quotient, max), min) in run
+            .quotient_position_counts()
+            .iter()
+            .zip(run.max_position_counts())
+            .zip(run.min_position_counts())
+        {
+            assert_eq!(*quotient, Some(max.expect("max") / min.expect("min")));
+            assert!(quotient.expect("quotient") >= 1);
+            assert!(quotient.expect("quotient") <= 5);
+        }
+
+        // A single genuine hand leaves each seat's quotient
+        // at one: its one occupied position is both the
+        // maximum and the minimum, each counted once.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.quotient_position_counts(), [Some(1); 4]);
+        assert_eq!(
+            single.validated_quotient_position_counts(),
+            Some([Some(1); 4])
+        );
+
+        // The same order dealt three times: every seat has
+        // finished in the same position every time, so the
+        // maximum equals the minimum and the quotient is
+        // one.
+        let same = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(same.quotient_position_counts(), [Some(1); 4]);
+        assert_eq!(
+            same.validated_quotient_position_counts(),
+            Some([Some(1); 4])
+        );
+
+        // A recorded result genuine under neither ending
+        // counts for nobody (as in `product_position_counts`),
+        // and the validated form refuses the run outright.
+        let mut mixed = same.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.quotient_position_counts(), [Some(1); 4]);
+        assert_eq!(mixed.validated_quotient_position_counts(), None);
+        assert_eq!(mixed.validated_quotient_position_count_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns
+        // them all.
+        let mut skipped = same.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.quotient_position_counts(), [None; 4]);
+        assert_eq!(skipped.quotient_position_count_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_quotient_position_counts(), None);
     }
 
     #[test]
