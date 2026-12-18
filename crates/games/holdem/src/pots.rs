@@ -744,7 +744,17 @@ fn finish_layer(
     // named decision, and the trailing `else`
     // is unreachable and proceeds defensively.
     let single_contributor = dekki_ledger::is_refund_layer(contributor_count);
-    let has_eligible = single_contributor
+    // The absent eligible-contender scan branch is
+    // likewise the Verus-proved
+    // `eligible_contender_scan_absent_is_chosen`
+    // (#79): chosen exactly when the layer has a
+    // single contributor, and never otherwise, so
+    // the eligible-contender half below is computed
+    // only for a multi-contributor layer, keying on
+    // the proved predicate rather than the bare
+    // single-contributor half, whose exact value it
+    // is.
+    let has_eligible = dekki_ledger::eligible_contender_scan_absent_is_chosen(single_contributor)
         || dekki_ledger::has_eligible_contender(crate::count_u64(eligible.len()));
     if dekki_ledger::layer_is_refunded(single_contributor, has_eligible) {
         // Model `Refund`: a lone contributor's chips were never
