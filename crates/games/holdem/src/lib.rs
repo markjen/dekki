@@ -2342,7 +2342,27 @@ impl Holdem {
         // — so the extraction decision is
         // unchanged, and the gate's
         // not-chosen arm is unreachable
-        // inside this branch.
+        // inside this branch. The per-pot
+        // winners-clear step inside the
+        // winners-clearing loop below is
+        // likewise gated by the Verus-proved
+        // `current_pots_winners_clear_is_chosen`
+        // (#79): chosen exactly when the
+        // contributions decomposed, and never
+        // otherwise, so clearing each
+        // decomposed pot's winners for the
+        // mid-hand view keys on the proved
+        // predicate rather than the bare
+        // decomposed half, whose exact value
+        // it is. Inside the winners-clearing
+        // branch that half is necessarily
+        // true when reached — the
+        // winners-clearing conjunct above it
+        // fixes the decomposition succeeded
+        // — so the per-pot clear decision is
+        // unchanged, and the gate's
+        // not-chosen arm is unreachable
+        // inside this loop.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
         let decomposed_ok = decomposed.is_ok();
         if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
@@ -2354,7 +2374,11 @@ impl Holdem {
                 };
             if dekki_ledger::current_pots_winners_clearing_is_chosen(decomposed_ok) {
                 for pot in &mut pots {
-                    pot.winners.clear();
+                    if dekki_ledger::current_pots_winners_clear_is_chosen(decomposed_ok) {
+                        pot.winners.clear();
+                    } else {
+                        unreachable!("winners-clear gate repeats the enclosing clearing condition")
+                    }
                 }
             }
             if dekki_ledger::current_pots_decomposed_return_is_chosen(decomposed_ok) {
