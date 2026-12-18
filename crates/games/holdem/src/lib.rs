@@ -2780,7 +2780,34 @@ impl Holdem {
                 "last-full-raise resize branch choice fell through: full_raise={full_raise}"
             );
         }
-        state.current_bet = target;
+        // The current-bet update step is gated by
+        // the Verus-proved
+        // `apply_wager_current_bet_update_is_chosen`
+        // (#79): chosen exactly when the wager
+        // target sits above the current bet, and
+        // never otherwise, so moving
+        // `current_bet` up to the target keys on
+        // the proved predicate rather than the
+        // bare target-above-current-bet half,
+        // whose exact value it is. `check_wager`
+        // admits only targets above the current
+        // bet, so that half is necessarily true
+        // when reached and the update decision
+        // is unchanged; the gate's not-chosen
+        // arm is unreachable here and moves
+        // `current_bet` defensively.
+        if dekki_ledger::apply_wager_current_bet_update_is_chosen(target > state.current_bet) {
+            state.current_bet = target;
+        } else {
+            // Unreachable: `check_wager` admits only
+            // targets above the current bet.
+            debug_assert!(
+                false,
+                "current-bet update gate fell through: target={target} current_bet={}",
+                state.current_bet
+            );
+            state.current_bet = target;
+        }
         state.street_bet[i] = target;
         state.last_acted_bet[i] = Some(target);
         state.last_aggressor = Some(seat);

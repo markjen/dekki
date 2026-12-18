@@ -418,7 +418,7 @@ pub use verified::pots::{
     add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_call_is_admissible,
     all_in_call_is_chosen, all_in_is_admissible, all_in_is_call, all_in_is_offered,
     all_in_offer_absent_is_chosen, all_in_refusal_absent_is_chosen, all_in_refusal_is_chosen,
-    all_in_runout_is_chosen, all_in_wager_is_chosen,
+    all_in_runout_is_chosen, all_in_wager_is_chosen, apply_wager_current_bet_update_is_chosen,
     apply_wager_last_full_raise_resize_absent_is_chosen,
     apply_wager_last_full_raise_resize_is_chosen, automatic_action_is_available,
     automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,

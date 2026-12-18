@@ -15193,3 +15193,59 @@ verus! {
         !full_raise
     }
 }
+
+/// Whether the current-bet
+/// update step is chosen in
+/// the Hold'em module's
+/// `Holdem::apply_wager`:
+/// exactly when the wager
+/// target sits above the
+/// current bet
+/// (`target_above_current_bet`),
+/// so `current_bet` moves
+/// up to the target. When
+/// the target does not sit
+/// above the current bet
+/// the update is never
+/// chosen. The Hold'em
+/// module calls this for
+/// its production
+/// current-bet update
+/// gating decision, so
+/// moving `current_bet` to
+/// the target keys on the
+/// proved predicate
+/// directly rather than
+/// the bare
+/// target-above-current-bet
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`apply_wager_last_full_raise_resize_absent_is_chosen`],
+/// its sibling among the
+/// apply-wager gates, in
+/// the step after the
+/// last-full-raise resize
+/// branch it gates entry
+/// into.
+#[cfg(not(dekki_verus))]
+pub const fn apply_wager_current_bet_update_is_chosen(target_above_current_bet: bool) -> bool {
+    target_above_current_bet
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the current-bet update step
+// being chosen to exactly the wager target sitting above
+// the current bet — chosen when the
+// target-above-current-bet half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_wager_current_bet_update_is_chosen(target_above_current_bet: bool)
+        -> (result: bool)
+        ensures
+            result == target_above_current_bet,
+    {
+        target_above_current_bet
+    }
+}
