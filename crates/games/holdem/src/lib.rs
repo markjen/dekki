@@ -2808,7 +2808,34 @@ impl Holdem {
             );
             state.current_bet = target;
         }
-        state.street_bet[i] = target;
+        // The street-bet update step is gated by
+        // the Verus-proved
+        // `apply_wager_street_bet_update_is_chosen`
+        // (#79): chosen exactly when the wager
+        // target sits above the seat's street
+        // bet, and never otherwise, so moving
+        // `street_bet` up to the target keys on
+        // the proved predicate rather than the
+        // bare target-above-street-bet half,
+        // whose exact value it is. `check_wager`
+        // admits only targets above the street
+        // bet, so that half is necessarily true
+        // when reached and the update decision
+        // is unchanged; the gate's not-chosen
+        // arm is unreachable here and moves
+        // `street_bet` defensively.
+        if dekki_ledger::apply_wager_street_bet_update_is_chosen(target > state.street_bet[i]) {
+            state.street_bet[i] = target;
+        } else {
+            // Unreachable: `check_wager` admits only
+            // targets above the street bet.
+            debug_assert!(
+                false,
+                "street-bet update gate fell through: target={target} street_bet={}",
+                state.street_bet[i]
+            );
+            state.street_bet[i] = target;
+        }
         state.last_acted_bet[i] = Some(target);
         state.last_aggressor = Some(seat);
         // Only a river wager records the river aggressor:
