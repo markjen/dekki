@@ -1410,12 +1410,8 @@ impl BigTwoRun {
     #[must_use]
     pub fn min_position_counts(&self) -> [Option<u32>; SEATS as usize] {
         let mut counts = [None; SEATS as usize];
-        for ((count, row), distinct) in counts
-            .iter_mut()
-            .zip(self.position_counts())
-            .zip(self.distinct_position_counts())
-        {
-            *count = distinct.and_then(|_| row.iter().copied().filter(|&entry| entry > 0).min());
+        for (count, row) in counts.iter_mut().zip(self.position_counts()) {
+            *count = row.iter().copied().filter(|&entry| entry > 0).min();
         }
         counts
     }
