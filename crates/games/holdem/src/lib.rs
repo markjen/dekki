@@ -2661,15 +2661,31 @@ impl Holdem {
                 "wager refusal branch choice fell through: is_admissible={is_admissible}"
             );
         }
-        // The chips the wager moves are the Verus-proved
+        // The additional-chips computation step is gated by
+        // the Verus-proved
+        // `check_wager_additional_chips_is_chosen`
+        // (#79): chosen exactly when the wager is
+        // admissible, and never otherwise, so computing
+        // the additional chips keys on the proved
+        // predicate rather than the bare admissible
+        // half, whose exact value it is. The refusal
+        // above returns early when not admissible, so
+        // that half is necessarily true when reached and
+        // the computation decision is unchanged; the
+        // gate's not-chosen arm is unreachable here. The
+        // chips the wager moves are the Verus-proved
         // `wager_additional_chips` (#79): the model's
         // `delta == target - streetBet[p]` in `WagerTo(p, target)`
         // (`spec/HoldemBetting.tla`). The legality guard above
         // floors the target above the street bet, so the amount
         // is always present here; the refusal keeps a restored
         // state from underflowing instead of panicking.
-        let additional = dekki_ledger::wager_additional_chips(target, state.street_bet[i])
-            .ok_or(Error::IllegalAction)?;
+        let additional = if dekki_ledger::check_wager_additional_chips_is_chosen(is_admissible) {
+            dekki_ledger::wager_additional_chips(target, state.street_bet[i])
+                .ok_or(Error::IllegalAction)?
+        } else {
+            unreachable!("additional-chips gate repeats the admissible wager above")
+        };
         Ok((additional, is_full))
     }
 

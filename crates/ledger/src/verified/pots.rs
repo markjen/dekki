@@ -14930,3 +14930,53 @@ verus! {
         stack_debited
     }
 }
+
+/// Whether the additional-chips
+/// computation step is chosen
+/// in the Hold'em module's
+/// `Holdem::check_wager`:
+/// exactly when the wager is
+/// admissible (`is_admissible`),
+/// so the chips the wager
+/// moves are computed. When
+/// the wager is not admissible
+/// it is refused before that
+/// step, and the computation
+/// is never chosen. The
+/// Hold'em module calls this
+/// for its production
+/// additional-chips gating
+/// decision, so gating that
+/// computation keys on the
+/// proved predicate directly
+/// rather than the bare
+/// admissible half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`move_to_pot_success_return_is_chosen`],
+/// its sibling among the
+/// holdem gates, and sits
+/// beside
+/// [`wager_additional_chips`]
+/// in the check-wager step it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn check_wager_additional_chips_is_chosen(is_admissible: bool) -> bool {
+    is_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the additional-chips
+// computation step being chosen to exactly the wager
+// being admissible — chosen when the admissible half is
+// true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_wager_additional_chips_is_chosen(is_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == is_admissible,
+    {
+        is_admissible
+    }
+}
