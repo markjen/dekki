@@ -37,7 +37,8 @@ use dekki_ledger::{
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
     check_wager_additional_chips_is_chosen, check_wager_full_raise_classification_is_chosen,
-    check_wager_success_return_is_chosen, chips_conserved, config_invalid_blinds_refusal_is_chosen,
+    check_wager_success_return_is_chosen, chips_conserved,
+    close_streets_street_bet_reset_is_chosen, config_invalid_blinds_refusal_is_chosen,
     config_is_valid, config_refusal_absent_is_chosen, config_refusal_is_chosen,
     configured_button_deal_is_admissible, configured_button_deal_refusal_absent_is_chosen,
     configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
@@ -8076,4 +8077,26 @@ fn apply_wager_last_aggressor_update_is_chosen_exactly_when_the_target_equals_th
     // not equal to it never does.
     assert!(apply_wager_last_aggressor_update_is_chosen(true));
     assert!(!apply_wager_last_aggressor_update_is_chosen(false));
+}
+
+#[test]
+fn close_streets_street_bet_reset_is_chosen_exactly_when_multiple_contenders_remain() {
+    // The Verus contract (#79) pins the
+    // street-bet reset step being
+    // chosen to exactly multiple
+    // contenders remaining. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls for its street-bet reset
+    // gating in
+    // `Holdem::close_streets`, where
+    // the fold-win branch earlier
+    // has returned for a sole
+    // contender: multiple
+    // contenders remaining always
+    // clears every seat's
+    // `street_bet`, and a sole
+    // contender never does.
+    assert!(close_streets_street_bet_reset_is_chosen(true));
+    assert!(!close_streets_street_bet_reset_is_chosen(false));
 }
