@@ -2067,7 +2067,20 @@ impl Holdem {
         // computed only when an excess exists,
         // keying on the proved predicate rather
         // than the bare excess half, whose
-        // exact value it is. The virtual
+        // exact value it is. The
+        // contribution-entry lookup scan in
+        // the virtual excess-return
+        // let-chain below is likewise gated
+        // by the Verus-proved
+        // `excess_entry_lookup_scan_is_chosen`
+        // (#79): chosen exactly when an
+        // excess is present, and never
+        // otherwise, so the `find` scan over
+        // the contributions is computed only
+        // when an excess exists, keying on
+        // the proved predicate rather than
+        // the bare excess half, whose exact
+        // value it is. The virtual
         // excess-return branch
         // itself is likewise the Verus-proved
         // `excess_virtual_return_is_chosen` (#79):
@@ -2104,6 +2117,7 @@ impl Holdem {
         let admissible = dekki_ledger::excess_return_is_admissible(has_excess, is_contributor);
         if dekki_ledger::excess_virtual_return_is_chosen(admissible)
             && let Some((seat, excess)) = uncalled
+            && dekki_ledger::excess_entry_lookup_scan_is_chosen(has_excess)
             && let Some(entry) = contributions.iter_mut().find(|(holder, _)| *holder == seat)
         {
             // The virtual return is the Verus-proved
