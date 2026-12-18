@@ -3231,7 +3231,38 @@ impl Holdem {
                 );
                 state.last_acted_bet = [None; MAX_SEATS];
             }
-            state.last_aggressor = None;
+            // The last-aggressor reset step is
+            // gated by the Verus-proved
+            // `close_streets_last_aggressor_reset_is_chosen`
+            // (#79): chosen exactly when
+            // multiple contenders remain,
+            // and never otherwise, so
+            // clearing `last_aggressor`
+            // keys on the proved predicate
+            // rather than the bare
+            // multiple-contenders-remain
+            // half, whose exact value it
+            // is. The fold-win branch
+            // above returns when a sole
+            // contender remains, so that
+            // half is necessarily true
+            // here and the reset decision
+            // is unchanged. The gate's
+            // not-chosen arm is
+            // unreachable here and clears
+            // `last_aggressor`
+            // defensively.
+            if dekki_ledger::close_streets_last_aggressor_reset_is_chosen(!is_fold_win) {
+                state.last_aggressor = None;
+            } else {
+                // Unreachable: the fold-win branch
+                // above returns for a sole contender.
+                debug_assert!(
+                    false,
+                    "last-aggressor reset gate fell through: is_fold_win={is_fold_win}"
+                );
+                state.last_aggressor = None;
+            }
             // Only a river close goes to showdown instead
             // of advancing: the Verus-proved
             // `street_is_river` (#79), the same
