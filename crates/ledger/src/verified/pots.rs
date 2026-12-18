@@ -15455,3 +15455,66 @@ verus! {
         target_equals_current_bet
     }
 }
+
+/// Whether the street-bet
+/// reset step is chosen in
+/// the Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when multiple
+/// contenders remain
+/// (`multiple_contenders_remain`),
+/// so this step clears
+/// every seat's `street_bet`
+/// as the street reset
+/// begins. The fold-win
+/// branch earlier in
+/// `close_streets` returns
+/// when a sole contender
+/// remains, so multiple
+/// contenders necessarily
+/// remain when this step
+/// runs and the reset is
+/// always chosen. When
+/// multiple contenders do
+/// not remain the reset is
+/// never chosen. The
+/// Hold'em module calls
+/// this for its production
+/// street-bet reset gating
+/// decision, so clearing
+/// `street_bet` keys on the
+/// proved predicate
+/// directly rather than the
+/// bare
+/// multiple-contenders-remain
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`apply_wager_last_aggressor_update_is_chosen`],
+/// its sibling among the
+/// apply-wager gates, in
+/// the street reset after
+/// the wagering steps it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_street_bet_reset_is_chosen(multiple_contenders_remain: bool) -> bool {
+    multiple_contenders_remain
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the street-bet reset step
+// being chosen to exactly multiple contenders remaining
+// (which the fold-win branch earlier in `close_streets`
+// has established by returning for a sole contender) —
+// chosen when the multiple-contenders-remain half is
+// true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_street_bet_reset_is_chosen(multiple_contenders_remain: bool)
+        -> (result: bool)
+        ensures
+            result == multiple_contenders_remain,
+    {
+        multiple_contenders_remain
+    }
+}

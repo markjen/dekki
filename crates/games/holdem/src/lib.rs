@@ -3102,7 +3102,38 @@ impl Holdem {
             // survives the river close and is cleared when the next
             // street starts instead (it is only ever set during river
             // betting, and the next hand's deal resets it too).
-            state.street_bet = [0; MAX_SEATS];
+            // The street-bet reset step is
+            // gated by the Verus-proved
+            // `close_streets_street_bet_reset_is_chosen`
+            // (#79): chosen exactly when
+            // multiple contenders remain,
+            // and never otherwise, so
+            // clearing every seat's
+            // `street_bet` keys on the
+            // proved predicate rather than
+            // the bare
+            // multiple-contenders-remain
+            // half, whose exact value it
+            // is. The fold-win branch
+            // above returns when a sole
+            // contender remains, so that
+            // half is necessarily true
+            // here and the reset decision
+            // is unchanged. The gate's
+            // not-chosen arm is
+            // unreachable here and clears
+            // `street_bet` defensively.
+            if dekki_ledger::close_streets_street_bet_reset_is_chosen(!is_fold_win) {
+                state.street_bet = [0; MAX_SEATS];
+            } else {
+                // Unreachable: the fold-win branch
+                // above returns for a sole contender.
+                debug_assert!(
+                    false,
+                    "street-bet reset gate fell through: is_fold_win={is_fold_win}"
+                );
+                state.street_bet = [0; MAX_SEATS];
+            }
             state.current_bet = 0;
             state.last_full_raise = state.config.big_blind;
             state.last_acted_bet = [None; MAX_SEATS];
