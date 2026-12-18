@@ -16426,3 +16426,68 @@ verus! {
         fold_win
     }
 }
+
+/// Whether the
+/// turn-clearing step
+/// is chosen in the Hold'em
+/// module's
+/// `Holdem::fold_win`:
+/// exactly when it is a fold
+/// win (`fold_win`), so this
+/// step clears the turn
+/// after the current-bet
+/// clearing settles the sole
+/// contender. This
+/// settlement is only called
+/// from the fold-win branch
+/// in `close_streets` when a
+/// sole contender remains, so
+/// it is necessarily a fold
+/// win when this step runs
+/// and the turn
+/// clearing is always
+/// chosen. When multiple
+/// contenders remain the
+/// turn clearing is
+/// never chosen, so the
+/// street reset in
+/// `close_streets` proceeds
+/// instead. The Hold'em
+/// module calls this for its
+/// production
+/// turn-clearing gating
+/// decision, so clearing the
+/// turn keys on the
+/// proved predicate directly
+/// rather than the bare
+/// fold-win half, whose exact
+/// value this predicate
+/// carries through. It
+/// follows
+/// [`fold_win_current_bet_clear_is_chosen`],
+/// its sibling among the
+/// fold-win gates, in the
+/// current-bet clearing it
+/// continues.
+#[cfg(not(dekki_verus))]
+pub const fn fold_win_turn_clear_is_chosen(fold_win: bool) -> bool {
+    fold_win
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the turn-clearing step
+// being chosen to exactly a fold win (which the fold-win
+// branch in `close_streets` has established by only
+// calling this settlement when a sole contender remains)
+// — chosen when the fold-win half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_win_turn_clear_is_chosen(fold_win: bool)
+        -> (result: bool)
+        ensures
+            result == fold_win,
+    {
+        fold_win
+    }
+}
