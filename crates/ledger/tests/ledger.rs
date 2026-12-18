@@ -20,15 +20,16 @@ use dekki_ledger::{
     add_credit_amount, aggressor_consistent, aggressors_are_consistent, all_in_call_is_admissible,
     all_in_call_is_chosen, all_in_is_admissible, all_in_is_call, all_in_is_offered,
     all_in_offer_absent_is_chosen, all_in_refusal_absent_is_chosen, all_in_refusal_is_chosen,
-    all_in_runout_is_chosen, all_in_wager_is_chosen, automatic_action_is_available,
-    automatic_action_is_unavailable, automatic_check_is_chosen, automatic_fold_is_chosen,
-    bad_stacks_refusal_is_chosen, best_rank, betting_is_live, betting_resumes,
-    betting_resumption_is_chosen, betting_turn_is_live, blind_payment, blind_raise_consistent,
-    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
-    board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen, burn_card_count,
-    button_deal_is_admissible, button_is_dealable, button_refusal_absent_is_chosen,
-    button_refusal_is_chosen, call_is_offered, call_offer_absent_is_chosen, call_payment,
-    call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
+    all_in_runout_is_chosen, all_in_wager_is_chosen, apply_wager_last_full_raise_resize_is_chosen,
+    automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
+    automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank, betting_is_live,
+    betting_resumes, betting_resumption_is_chosen, betting_turn_is_live, blind_payment,
+    blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
+    board_card_count, board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen,
+    burn_card_count, button_deal_is_admissible, button_is_dealable,
+    button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered,
+    call_offer_absent_is_chosen, call_payment, call_refusal_absent_is_chosen,
+    call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
@@ -7954,4 +7955,21 @@ fn check_wager_full_raise_classification_is_chosen_exactly_when_the_wager_is_adm
     // never does.
     assert!(check_wager_full_raise_classification_is_chosen(true));
     assert!(!check_wager_full_raise_classification_is_chosen(false));
+}
+
+#[test]
+fn apply_wager_last_full_raise_resize_is_chosen_exactly_when_the_wager_is_full() {
+    // The Verus contract (#79) pins the
+    // last-full-raise resize step being
+    // chosen to exactly the wager being
+    // a full raise. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls for its
+    // last-full-raise resize gating in
+    // `Holdem::apply_wager`: a full
+    // raise always resizes
+    // `last_full_raise`, and a short
+    // all-in never does.
+    assert!(apply_wager_last_full_raise_resize_is_chosen(true));
+    assert!(!apply_wager_last_full_raise_resize_is_chosen(false));
 }
