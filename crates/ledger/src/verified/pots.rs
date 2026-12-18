@@ -16166,3 +16166,68 @@ verus! {
         betting_resumes
     }
 }
+
+/// Whether the runout-continuation
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when betting does
+/// not resume on the newly
+/// advanced street
+/// (`betting_does_not_resume`),
+/// so this step falls through
+/// to the next loop iteration,
+/// closing the new street at
+/// once in the all-in runout.
+/// The all-in runout branch
+/// around this step is only
+/// entered when betting does
+/// not resume, so it is
+/// necessarily not resumed
+/// when this step runs and
+/// the runout continuation is
+/// always chosen. When
+/// betting resumes the runout
+/// continuation is never
+/// chosen, so the resumption
+/// return ends the street
+/// close instead. The Hold'em
+/// module calls this for its
+/// production
+/// runout-continuation gating
+/// decision, so looping to
+/// close the next street keys
+/// on the proved predicate
+/// directly rather than the
+/// bare betting-does-not-resume
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`close_streets_resumption_return_is_chosen`],
+/// its sibling among the
+/// close-streets gates, in
+/// the resumption return it
+/// complements.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_runout_continuation_is_chosen(betting_does_not_resume: bool) -> bool {
+    betting_does_not_resume
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the runout-continuation step
+// being chosen to exactly betting not resuming on the
+// newly advanced street (which the all-in runout branch
+// around this step in `close_streets` has established by
+// only being entered when betting does not resume) —
+// chosen when the betting-does-not-resume half is true,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_runout_continuation_is_chosen(betting_does_not_resume: bool)
+        -> (result: bool)
+        ensures
+            result == betting_does_not_resume,
+    {
+        betting_does_not_resume
+    }
+}
