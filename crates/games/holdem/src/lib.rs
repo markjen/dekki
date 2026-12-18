@@ -834,11 +834,19 @@ impl State {
         // not reopened may not. The reopening half
         // still short-circuits on the seated half,
         // so an unseated seat never indexes
-        // per-seat state.
+        // per-seat state. That gating is itself
+        // the Verus-proved
+        // `may_raise_reopening_scan_is_chosen`
+        // (#79): chosen exactly when the seat is
+        // seated, and never otherwise, so the
+        // reopening half below is computed only
+        // for a seated seat, keying on the proved
+        // predicate rather than the bare seated
+        // half, whose exact value it is.
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(self.seats()));
         dekki_ledger::may_raise_is_admissible(
             seated,
-            seated
+            dekki_ledger::may_raise_reopening_scan_is_chosen(seated)
                 && dekki_ledger::may_raise_after(
                     self.last_acted_bet[Self::idx(seat)],
                     self.current_bet,
