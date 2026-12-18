@@ -3771,7 +3771,39 @@ impl Holdem {
             );
             state.turn = None;
         }
-        state.phase = Phase::Complete;
+        // The phase-completing step is
+        // gated by the Verus-proved
+        // `fold_win_phase_complete_is_chosen`
+        // (#79): chosen exactly when
+        // it is a fold win, and never
+        // otherwise, so completing
+        // `phase` after the
+        // turn clearing keys on
+        // the proved predicate rather
+        // than the bare fold-win half,
+        // whose exact value it is.
+        // This settlement is only
+        // called from the fold-win
+        // branch in `close_streets`
+        // when a sole contender
+        // remains, so that half is
+        // necessarily true here and
+        // the completing decision is
+        // unchanged. The gate's
+        // not-chosen arm is
+        // unreachable here and completes
+        // `phase` defensively.
+        if dekki_ledger::fold_win_phase_complete_is_chosen(is_fold_win) {
+            state.phase = Phase::Complete;
+        } else {
+            // Unreachable: this settlement is
+            // only called for a sole contender.
+            debug_assert!(
+                false,
+                "phase-complete gate fell through: is_fold_win={is_fold_win}"
+            );
+            state.phase = Phase::Complete;
+        }
         state.outcome = Some(Outcome::FoldWin { winner, amount });
         events.push(Event::FoldWin { winner, amount });
         Ok(())
