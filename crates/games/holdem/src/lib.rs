@@ -3512,7 +3512,42 @@ impl Holdem {
                     let first = state.next_clockwise(state.button);
                     state.turn = state.first_clockwise_from(first, &state.needs_action());
                 }
-                return Ok(());
+                // The resumption-return step is
+                // gated by the Verus-proved
+                // `close_streets_resumption_return_is_chosen`
+                // (#79): chosen exactly when
+                // betting resumes on the
+                // newly advanced street,
+                // and never otherwise, so
+                // returning success after
+                // seating the turn keys on
+                // the proved predicate
+                // rather than the bare
+                // betting-resumes half,
+                // whose exact value it is.
+                // The betting-resumption
+                // branch around it is only
+                // entered when betting
+                // resumes, so that half is
+                // necessarily true here and
+                // the return decision is
+                // unchanged. The gate's
+                // not-chosen arm is
+                // unreachable here and
+                // returns success
+                // defensively.
+                if dekki_ledger::close_streets_resumption_return_is_chosen(resumes) {
+                    return Ok(());
+                } else {
+                    // Unreachable: the betting-resumption
+                    // branch is only entered when betting
+                    // resumes.
+                    debug_assert!(
+                        false,
+                        "resumption-return gate fell through: resumes={resumes}"
+                    );
+                    return Ok(());
+                }
             } else if dekki_ledger::all_in_runout_is_chosen(resumes) {
                 // All-in runout: the new street closes at once.
             } else {
