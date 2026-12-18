@@ -38,8 +38,8 @@ use dekki_ledger::{
     configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
     configured_deal_refusal_absent_is_chosen, configured_deal_refusal_is_chosen,
     conserved_total_after_chips, contender_drop_absent_is_chosen, contender_drop_is_chosen,
-    contender_is_admissible, contender_is_rankable, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    contender_is_admissible, contender_is_rankable, contender_listing_absent_is_chosen,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposition_is_chosen,
     current_pots_empty_fallback_is_chosen, dead_button_refusal_is_chosen,
@@ -7437,4 +7437,21 @@ fn show_order_entry_absent_is_chosen_exactly_when_unlisted() {
     assert!(show_order_entry_absent_is_chosen(0));
     assert!(!show_order_entry_absent_is_chosen(1));
     assert!(!show_order_entry_absent_is_chosen(2));
+}
+
+#[test]
+fn contender_listing_absent_is_chosen_exactly_when_folded() {
+    // The Verus contract (#79) pins the
+    // absent contender-listing branch
+    // being chosen to exactly the seat
+    // having folded. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls for its
+    // folded-seat lists in
+    // `current_pots` and at showdown
+    // settlement: a folded seat is
+    // listed among the folded seats,
+    // and a contender never is.
+    assert!(contender_listing_absent_is_chosen(true));
+    assert!(!contender_listing_absent_is_chosen(false));
 }

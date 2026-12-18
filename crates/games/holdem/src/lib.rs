@@ -2093,14 +2093,20 @@ impl Holdem {
             // its entry is present).
             debug_assert!(false, "virtual excess-return branch choice fell through");
         }
-        // Folded membership is the negation of the Verus-proved
-        // `seat_is_contender` (#79): exactly the seated seats
-        // that are not contenders, so a folded contributor's
-        // chips stay in the mid-hand pots while the seat itself
-        // is never eligible to win them.
+        // Folded membership is the Verus-proved
+        // `contender_listing_absent_is_chosen` (#79): chosen
+        // exactly when the seat has folded, and never
+        // otherwise, so exactly the seated non-contenders are
+        // listed and a folded contributor's chips stay in the
+        // mid-hand pots while the seat itself is never
+        // eligible to win them — keying on the proved
+        // predicate rather than the bare negation of
+        // `seat_is_contender`, whose exact negation it is.
         let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
-            .filter(|seat| !dekki_ledger::seat_is_contender(state.folded[State::idx(*seat)]))
+            .filter(|seat| {
+                dekki_ledger::contender_listing_absent_is_chosen(state.folded[State::idx(*seat)])
+            })
             .collect();
         // The decomposition branch itself is the
         // Verus-proved
@@ -2798,14 +2804,18 @@ impl Holdem {
         let contributions: Vec<(Seat, u64)> = (1..=state.seats())
             .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
             .collect();
-        // Folded membership is the negation of the same
-        // Verus-proved `seat_is_contender` (#79) `current_pots`
-        // keys on: exactly the seated non-contenders, so
-        // decomposition excludes folded contributors from
-        // eligibility at settlement exactly as mid-hand.
+        // Folded membership is the same Verus-proved
+        // `contender_listing_absent_is_chosen` (#79)
+        // `current_pots` keys on: chosen exactly when the
+        // seat has folded, so exactly the seated
+        // non-contenders are listed and decomposition
+        // excludes folded contributors from eligibility at
+        // settlement exactly as mid-hand.
         let folded: Vec<Seat> = (1..=state.seats())
             .map(Seat)
-            .filter(|seat| !dekki_ledger::seat_is_contender(state.folded[State::idx(*seat)]))
+            .filter(|seat| {
+                dekki_ledger::contender_listing_absent_is_chosen(state.folded[State::idx(*seat)])
+            })
             .collect();
         let pot_list = pots::decompose(
             &contributions,

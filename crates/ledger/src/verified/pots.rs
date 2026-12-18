@@ -13549,3 +13549,57 @@ verus! {
         contender_occurrences == 0
     }
 }
+
+/// Whether the absent
+/// contender-listing branch
+/// is chosen in the Hold'em
+/// module's folded-seat
+/// lists: exactly when the
+/// seat has folded
+/// (`folded`), so the seat
+/// is listed among the
+/// folded seats pot
+/// decomposition consumes
+/// instead of among the
+/// contenders. Only a seat
+/// that has not folded is a
+/// contender instead. The
+/// Hold'em module calls this
+/// for its production
+/// folded-listing decision
+/// in `current_pots` and at
+/// showdown settlement, so
+/// listing a folded seat
+/// keys on the proved
+/// predicate directly rather
+/// than the bare negation of
+/// [`seat_is_contender`],
+/// whose exact negation over
+/// the same folded half this
+/// predicate carries through.
+/// It complements
+/// [`seat_is_contender`], the
+/// sibling over the same
+/// folded half, and follows
+/// [`show_order_entry_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn contender_listing_absent_is_chosen(folded: bool) -> bool {
+    folded
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent contender-listing
+// branch being chosen to exactly the seat having folded —
+// chosen when the folded half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn contender_listing_absent_is_chosen(folded: bool)
+        -> (result: bool)
+        ensures
+            result == folded,
+    {
+        folded
+    }
+}
