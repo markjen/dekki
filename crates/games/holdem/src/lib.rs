@@ -3599,8 +3599,19 @@ impl Holdem {
 
     /// Settle a fold win: the sole contender takes the whole pot.
     fn fold_win(&self, state: &mut State, events: &mut Vec<Event>) -> Result<(), Error> {
-        let winner = state
-            .contenders()
+        let contenders = state.contenders();
+        // The fold-win half the
+        // contribution-clearing gate
+        // below keys on: the
+        // Verus-proved `is_fold_win`
+        // (#79) over the contender
+        // count, exactly the
+        // decision `close_streets`
+        // made to call this
+        // settlement, so it is
+        // necessarily true here.
+        let is_fold_win = dekki_ledger::is_fold_win(count_u64(contenders.len()));
+        let winner = contenders
             .into_iter()
             .next()
             .expect("fold win has one contender");
@@ -3628,7 +3639,39 @@ impl Holdem {
         // neither wraps nor invents chips.
         state.stacks[i] =
             dekki_ledger::stack_after_fold_win(state.stacks[i], amount).ok_or(Error::Overflow)?;
-        state.contribution = [0; MAX_SEATS];
+        // The contribution-clearing step is
+        // gated by the Verus-proved
+        // `fold_win_contribution_clear_is_chosen`
+        // (#79): chosen exactly when
+        // it is a fold win, and never
+        // otherwise, so clearing every
+        // seat's `contribution` after
+        // the whole-pot credit keys on
+        // the proved predicate rather
+        // than the bare fold-win half,
+        // whose exact value it is.
+        // This settlement is only
+        // called from the fold-win
+        // branch in `close_streets`
+        // when a sole contender
+        // remains, so that half is
+        // necessarily true here and
+        // the clearing decision is
+        // unchanged. The gate's
+        // not-chosen arm is
+        // unreachable here and clears
+        // `contribution` defensively.
+        if dekki_ledger::fold_win_contribution_clear_is_chosen(is_fold_win) {
+            state.contribution = [0; MAX_SEATS];
+        } else {
+            // Unreachable: this settlement is
+            // only called for a sole contender.
+            debug_assert!(
+                false,
+                "contribution-clear gate fell through: is_fold_win={is_fold_win}"
+            );
+            state.contribution = [0; MAX_SEATS];
+        }
         state.street_bet = [0; MAX_SEATS];
         state.current_bet = 0;
         state.turn = None;

@@ -16231,3 +16231,67 @@ verus! {
         betting_does_not_resume
     }
 }
+
+/// Whether the
+/// contribution-clearing step
+/// is chosen in the Hold'em
+/// module's
+/// `Holdem::fold_win`:
+/// exactly when it is a fold
+/// win (`fold_win`), so this
+/// step clears every seat's
+/// contribution after the
+/// whole-pot credit settles
+/// the sole contender. This
+/// settlement is only called
+/// from the fold-win branch
+/// in `close_streets` when a
+/// sole contender remains, so
+/// it is necessarily a fold
+/// win when this step runs
+/// and the contribution
+/// clearing is always chosen.
+/// When multiple contenders
+/// remain the contribution
+/// clearing is never chosen,
+/// so the street reset in
+/// `close_streets` proceeds
+/// instead. The Hold'em
+/// module calls this for its
+/// production
+/// contribution-clearing
+/// gating decision, so
+/// clearing the contributions
+/// keys on the proved
+/// predicate directly rather
+/// than the bare fold-win
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`close_streets_runout_continuation_is_chosen`],
+/// the last of the
+/// close-streets gates, as
+/// the fold-win settlement
+/// clearing begins.
+#[cfg(not(dekki_verus))]
+pub const fn fold_win_contribution_clear_is_chosen(fold_win: bool) -> bool {
+    fold_win
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the contribution-clearing step
+// being chosen to exactly a fold win (which the fold-win
+// branch in `close_streets` has established by only
+// calling this settlement when a sole contender remains)
+// — chosen when the fold-win half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn fold_win_contribution_clear_is_chosen(fold_win: bool)
+        -> (result: bool)
+        ensures
+            result == fold_win,
+    {
+        fold_win
+    }
+}
