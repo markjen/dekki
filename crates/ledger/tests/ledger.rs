@@ -32,7 +32,7 @@ use dekki_ledger::{
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
-    check_wager_additional_chips_is_chosen, chips_conserved,
+    check_wager_additional_chips_is_chosen, check_wager_success_return_is_chosen, chips_conserved,
     config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
     config_refusal_is_chosen, configured_button_deal_is_admissible,
     configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
@@ -7920,4 +7920,21 @@ fn check_wager_additional_chips_is_chosen_exactly_when_the_wager_is_admissible()
     // refused one never does.
     assert!(check_wager_additional_chips_is_chosen(true));
     assert!(!check_wager_additional_chips_is_chosen(false));
+}
+
+#[test]
+fn check_wager_success_return_is_chosen_exactly_when_the_wager_is_admissible() {
+    // The Verus contract (#79) pins the
+    // success return step being chosen
+    // to exactly the wager being
+    // admissible. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls for its
+    // success return gating in
+    // `Holdem::check_wager`: an
+    // admissible wager always returns
+    // success, and a refused one never
+    // does.
+    assert!(check_wager_success_return_is_chosen(true));
+    assert!(!check_wager_success_return_is_chosen(false));
 }

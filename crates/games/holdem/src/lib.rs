@@ -2686,7 +2686,23 @@ impl Holdem {
         } else {
             unreachable!("additional-chips gate repeats the admissible wager above")
         };
-        Ok((additional, is_full))
+        // The success return step is gated by the
+        // Verus-proved
+        // `check_wager_success_return_is_chosen`
+        // (#79): chosen exactly when the wager is
+        // admissible, and never otherwise, so
+        // returning success keys on the proved
+        // predicate rather than the bare admissible
+        // half, whose exact value it is. The refusal
+        // above returns early when not admissible, so
+        // that half is necessarily true when reached
+        // and the return decision is unchanged; the
+        // gate's not-chosen arm is unreachable here.
+        if dekki_ledger::check_wager_success_return_is_chosen(is_admissible) {
+            Ok((additional, is_full))
+        } else {
+            unreachable!("success return gate repeats the admissible wager above")
+        }
     }
 
     /// Record a legal wager: update `current_bet`, `last_full_raise` for a

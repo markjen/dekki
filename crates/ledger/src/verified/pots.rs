@@ -14980,3 +14980,51 @@ verus! {
         is_admissible
     }
 }
+
+/// Whether the success return
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::check_wager`:
+/// exactly when the wager is
+/// admissible (`is_admissible`),
+/// so the additional chips and
+/// full-raise classification
+/// are returned. When the
+/// wager is not admissible it
+/// is refused before that
+/// step, and the success
+/// return is never chosen. The
+/// Hold'em module calls this
+/// for its production success
+/// return gating decision, so
+/// gating that return keys on
+/// the proved predicate
+/// directly rather than the
+/// bare admissible half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`check_wager_additional_chips_is_chosen`],
+/// its sibling among the
+/// holdem gates, and sits
+/// beside it in the
+/// check-wager step it gates
+/// entry into.
+#[cfg(not(dekki_verus))]
+pub const fn check_wager_success_return_is_chosen(is_admissible: bool) -> bool {
+    is_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the success return step being
+// chosen to exactly the wager being admissible — chosen
+// when the admissible half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn check_wager_success_return_is_chosen(is_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == is_admissible,
+    {
+        is_admissible
+    }
+}
