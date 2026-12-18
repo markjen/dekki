@@ -14666,3 +14666,58 @@ verus! {
         decomposed
     }
 }
+
+/// Whether the winners-clearing
+/// iteration step is chosen
+/// in the Hold'em module's
+/// `Holdem::current_pots`:
+/// exactly when the
+/// contributions decomposed
+/// (`decomposed`), so the
+/// per-pot loop over the
+/// decomposed pots is entered
+/// to clear each pot's
+/// winners for the mid-hand
+/// view. When the
+/// contributions did not
+/// decompose there are no
+/// decomposed pots to iterate
+/// over, and the iteration is
+/// never chosen. The Hold'em
+/// module calls this for its
+/// production winners-clearing
+/// iteration gating decision,
+/// so gating that iteration
+/// keys on the proved
+/// predicate directly rather
+/// than the bare decomposed
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`current_pots_winners_clear_is_chosen`],
+/// its sibling among the
+/// current-pots gates, and
+/// sits beside
+/// [`current_pots_winners_clearing_is_chosen`]
+/// in the winners-clearing
+/// loop it gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn current_pots_winners_clearing_iteration_is_chosen(decomposed: bool) -> bool {
+    decomposed
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the winners-clearing iteration
+// step being chosen to exactly the contributions having
+// decomposed — chosen when the decomposed half is true,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn current_pots_winners_clearing_iteration_is_chosen(decomposed: bool)
+        -> (result: bool)
+        ensures
+            result == decomposed,
+    {
+        decomposed
+    }
+}

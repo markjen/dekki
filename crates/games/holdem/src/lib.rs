@@ -2362,7 +2362,32 @@ impl Holdem {
         // — so the per-pot clear decision is
         // unchanged, and the gate's
         // not-chosen arm is unreachable
-        // inside this loop.
+        // inside this loop. The
+        // winners-clearing iteration
+        // step below is likewise
+        // gated by the Verus-proved
+        // `current_pots_winners_clearing_iteration_is_chosen`
+        // (#79): chosen exactly when
+        // the contributions
+        // decomposed, and never
+        // otherwise, so entering the
+        // per-pot loop over the
+        // decomposed pots keys on
+        // the proved predicate rather
+        // than the bare decomposed
+        // half, whose exact value it
+        // is. Inside the
+        // winners-clearing branch
+        // that half is necessarily
+        // true when reached — the
+        // winners-clearing conjunct
+        // above it fixes the
+        // decomposition succeeded —
+        // so the iteration decision
+        // is unchanged, and the
+        // gate's not-chosen arm is
+        // unreachable inside this
+        // branch.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
         let decomposed_ok = decomposed.is_ok();
         if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
@@ -2373,12 +2398,20 @@ impl Holdem {
                     unreachable!("extraction gate repeats the enclosing decomposition condition")
                 };
             if dekki_ledger::current_pots_winners_clearing_is_chosen(decomposed_ok) {
-                for pot in &mut pots {
-                    if dekki_ledger::current_pots_winners_clear_is_chosen(decomposed_ok) {
-                        pot.winners.clear();
-                    } else {
-                        unreachable!("winners-clear gate repeats the enclosing clearing condition")
+                if dekki_ledger::current_pots_winners_clearing_iteration_is_chosen(decomposed_ok) {
+                    for pot in &mut pots {
+                        if dekki_ledger::current_pots_winners_clear_is_chosen(decomposed_ok) {
+                            pot.winners.clear();
+                        } else {
+                            unreachable!(
+                                "winners-clear gate repeats the enclosing clearing condition"
+                            )
+                        }
                     }
+                } else {
+                    unreachable!(
+                        "winners-clearing iteration gate repeats the enclosing clearing condition"
+                    )
                 }
             }
             if dekki_ledger::current_pots_decomposed_return_is_chosen(decomposed_ok) {
