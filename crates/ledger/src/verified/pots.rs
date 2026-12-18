@@ -13872,3 +13872,58 @@ verus! {
         seated
     }
 }
+
+/// Whether the live-turn
+/// scan branch is chosen in
+/// the Hold'em module's
+/// `Holdem::legal_options`:
+/// exactly when the listing
+/// is admissible
+/// (`options_admissible`), so
+/// the live-turn half
+/// (`State::is_live_turn`) is
+/// computed for the
+/// live-legal-options
+/// decision. An inadmissible
+/// listing never computes
+/// the live-turn half; the
+/// absent live-turn scan is
+/// what keeps that check
+/// unreachable for an
+/// unseated seat, a complete
+/// hand, or a seat not
+/// holding the turn. The
+/// Hold'em module calls this
+/// for its production
+/// live-turn gating
+/// decision, so gating that
+/// half keys on the proved
+/// predicate directly
+/// rather than the bare
+/// admissible half, whose
+/// exact value this
+/// predicate carries
+/// through. It follows
+/// [`may_raise_reopening_scan_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn live_legal_options_live_turn_scan_is_chosen(options_admissible: bool) -> bool {
+    options_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the live-turn scan branch
+// being chosen to exactly the listing being admissible —
+// chosen when the admissible half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn live_legal_options_live_turn_scan_is_chosen(options_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == options_admissible,
+    {
+        options_admissible
+    }
+}

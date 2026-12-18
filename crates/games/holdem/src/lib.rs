@@ -1862,7 +1862,15 @@ impl Holdem {
         // still short-circuits on the admissible half,
         // so it runs only for a seated turn holder in
         // an incomplete hand, and either failing still
-        // offers the same empty options. The
+        // offers the same empty options. That gating
+        // is itself the Verus-proved
+        // `live_legal_options_live_turn_scan_is_chosen`
+        // (#79): chosen exactly when the listing is
+        // admissible, and never otherwise, so the
+        // live-turn half below is computed only for
+        // an admissible listing, keying on the proved
+        // predicate rather than the bare admissible
+        // half, whose exact value it is. The
         // empty-options refusal itself is the
         // Verus-proved
         // `live_legal_options_refusal_is_chosen`
@@ -1895,7 +1903,8 @@ impl Holdem {
             dekki_ledger::legal_options_are_admissible(seated, hand_complete, holds_turn);
         let live_legal_options_admissible = dekki_ledger::live_legal_options_are_admissible(
             options_admissible,
-            options_admissible && state.is_live_turn(seat),
+            dekki_ledger::live_legal_options_live_turn_scan_is_chosen(options_admissible)
+                && state.is_live_turn(seat),
         );
         if dekki_ledger::live_legal_options_refusal_is_chosen(live_legal_options_admissible) {
             return LegalOptions::default();
