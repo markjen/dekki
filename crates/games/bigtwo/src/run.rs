@@ -20896,7 +20896,7 @@ mod tests {
 
         // Four genuine hands, covering both endings: seat 1
         // finishes first three times and second once, seat 2
-        // is second twice, seat 3 third twice, and seat 4
+        // is third twice, seat 3 last twice, and seat 4
         // last twice.
         let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
             finish_order: finish_order.into_iter().map(Seat).collect(),
