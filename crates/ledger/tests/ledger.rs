@@ -69,21 +69,22 @@ use dekki_ledger::{
     layer_amount, layer_is_refunded, layer_refund_absent_is_chosen, legal_options_are_admissible,
     legal_options_are_blocked, listed_eligible_seat_return_absent_is_chosen,
     listed_eligible_seat_return_is_chosen, live_action_is_admissible,
-    live_action_refusal_absent_is_chosen, live_action_refusal_is_chosen,
-    live_legal_options_are_admissible, live_legal_options_live_turn_scan_is_chosen,
-    live_legal_options_refusal_absent_is_chosen, live_legal_options_refusal_is_chosen,
-    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
-    live_turn_bet_is_consistent, live_turn_chips_are_consistent,
-    live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
-    live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
-    may_raise_after, may_raise_is_admissible, may_raise_reopening_scan_is_chosen,
-    min_full_wager_target, multiway_blind_seats_is_chosen, multiway_first_actor_is_chosen,
-    next_clockwise_seat, next_last_full_raise, not_seated_refusal_is_chosen,
-    not_your_turn_refusal_is_chosen, odd_chip_distance, offered_all_in_total,
-    open_run_flush_absent_is_chosen, open_run_is_flushed, opening_current_bet, pot_holds_chips,
-    ranked_seat_reveal_absent_is_chosen, ranked_seat_reveal_is_chosen,
-    refund_credit_absent_is_chosen, refund_credit_is_chosen, refund_pot_bad_seat_refusal_is_chosen,
-    refund_pot_is_admissible, refund_pot_refusal_absent_is_chosen, refund_pot_refusal_is_chosen,
+    live_action_live_turn_scan_is_chosen, live_action_refusal_absent_is_chosen,
+    live_action_refusal_is_chosen, live_legal_options_are_admissible,
+    live_legal_options_live_turn_scan_is_chosen, live_legal_options_refusal_absent_is_chosen,
+    live_legal_options_refusal_is_chosen, live_turn_action_is_consistent,
+    live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
+    live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
+    live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
+    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
+    may_raise_reopening_scan_is_chosen, min_full_wager_target, multiway_blind_seats_is_chosen,
+    multiway_first_actor_is_chosen, next_clockwise_seat, next_last_full_raise,
+    not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen, odd_chip_distance,
+    offered_all_in_total, open_run_flush_absent_is_chosen, open_run_is_flushed,
+    opening_current_bet, pot_holds_chips, ranked_seat_reveal_absent_is_chosen,
+    ranked_seat_reveal_is_chosen, refund_credit_absent_is_chosen, refund_credit_is_chosen,
+    refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible,
+    refund_pot_refusal_absent_is_chosen, refund_pot_refusal_is_chosen,
     refund_pot_with_winners_refusal_is_chosen, river_aggressor_consistent,
     river_aggressor_record_absent_is_chosen, river_aggressor_record_is_chosen,
     river_aggressor_shows_first, river_aggressor_shows_first_absent_is_chosen,
@@ -7563,4 +7564,21 @@ fn live_legal_options_live_turn_scan_is_chosen_exactly_when_listing_admissible()
     // never does.
     assert!(live_legal_options_live_turn_scan_is_chosen(true));
     assert!(!live_legal_options_live_turn_scan_is_chosen(false));
+}
+
+#[test]
+fn live_action_live_turn_scan_is_chosen_exactly_when_action_admissible() {
+    // The Verus contract (#79) pins the
+    // live-turn scan branch being
+    // chosen to exactly the action
+    // being admissible. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls for
+    // its live-turn gating in
+    // `Holdem::apply`: an admissible
+    // action always computes the
+    // live-turn half, and an
+    // inadmissible action never does.
+    assert!(live_action_live_turn_scan_is_chosen(true));
+    assert!(!live_action_live_turn_scan_is_chosen(false));
 }
