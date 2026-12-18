@@ -3304,7 +3304,39 @@ impl Holdem {
                 // false here.
                 debug_assert!(false, "river showdown branch choice fell through");
             }
-            state.river_aggressor = None;
+            // The river-aggressor reset step is
+            // gated by the Verus-proved
+            // `close_streets_river_aggressor_reset_is_chosen`
+            // (#79): chosen exactly when
+            // the closing street is not
+            // the river, and never
+            // otherwise, so clearing
+            // `river_aggressor` keys on
+            // the proved predicate rather
+            // than the bare
+            // street-is-not-river half,
+            // whose exact value it is.
+            // The river-showdown branch
+            // above returns for a river
+            // close, so that half is
+            // necessarily true here and
+            // the reset decision is
+            // unchanged. The gate's
+            // not-chosen arm is
+            // unreachable here and clears
+            // `river_aggressor`
+            // defensively.
+            if dekki_ledger::close_streets_river_aggressor_reset_is_chosen(!is_river) {
+                state.river_aggressor = None;
+            } else {
+                // Unreachable: the river-showdown branch
+                // above returns for a river close.
+                debug_assert!(
+                    false,
+                    "river-aggressor reset gate fell through: is_river={is_river}"
+                );
+                state.river_aggressor = None;
+            }
             state.street = match state.street {
                 Street::Preflop => Street::Flop,
                 Street::Flop => Street::Turn,
