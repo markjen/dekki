@@ -14083,3 +14083,55 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the excess
+/// entry lookup scan branch is
+/// chosen in the Hold'em
+/// module's
+/// `Holdem::current_pots`:
+/// exactly when an uncalled
+/// excess is present
+/// (`has_excess`), so the
+/// entry lookup half (the find
+/// scan over the contributions
+/// for the excess owner's
+/// entry) is computed for the
+/// virtual excess return. With
+/// no excess the entry lookup
+/// half is never computed; the
+/// absent entry lookup scan is
+/// what keeps that scan
+/// unreachable when there is
+/// nothing to return. The
+/// Hold'em module calls this
+/// for its production entry
+/// lookup gating decision, so
+/// gating that half keys on
+/// the proved predicate
+/// directly rather than the
+/// bare excess half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`excess_contributor_scan_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn excess_entry_lookup_scan_is_chosen(has_excess: bool) -> bool {
+    has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the entry lookup scan branch
+// being chosen to exactly an excess being present —
+// chosen when the excess half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_entry_lookup_scan_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == has_excess,
+    {
+        has_excess
+    }
+}
