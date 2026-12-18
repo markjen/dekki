@@ -2341,8 +2341,8 @@ impl Holdem {
         // fixes the decomposition succeeded
         // — so the extraction decision is
         // unchanged, and the gate's
-        // not-chosen arm extracts no pots
-        // defensively.
+        // not-chosen arm is unreachable
+        // inside this branch.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
         let decomposed_ok = decomposed.is_ok();
         if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
@@ -2350,7 +2350,7 @@ impl Holdem {
                 if dekki_ledger::current_pots_decomposed_extraction_is_chosen(decomposed_ok) {
                     decomposed.expect("decomposition chosen exactly when decomposition succeeded")
                 } else {
-                    Vec::new()
+                    unreachable!("extraction gate repeats the enclosing decomposition condition")
                 };
             if dekki_ledger::current_pots_winners_clearing_is_chosen(decomposed_ok) {
                 for pot in &mut pots {
