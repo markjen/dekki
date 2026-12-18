@@ -3672,7 +3672,39 @@ impl Holdem {
             );
             state.contribution = [0; MAX_SEATS];
         }
-        state.street_bet = [0; MAX_SEATS];
+        // The street-bet-clearing step is
+        // gated by the Verus-proved
+        // `fold_win_street_bet_clear_is_chosen`
+        // (#79): chosen exactly when
+        // it is a fold win, and never
+        // otherwise, so clearing every
+        // seat's `street_bet` after the
+        // contribution clearing keys on
+        // the proved predicate rather
+        // than the bare fold-win half,
+        // whose exact value it is.
+        // This settlement is only
+        // called from the fold-win
+        // branch in `close_streets`
+        // when a sole contender
+        // remains, so that half is
+        // necessarily true here and
+        // the clearing decision is
+        // unchanged. The gate's
+        // not-chosen arm is
+        // unreachable here and clears
+        // `street_bet` defensively.
+        if dekki_ledger::fold_win_street_bet_clear_is_chosen(is_fold_win) {
+            state.street_bet = [0; MAX_SEATS];
+        } else {
+            // Unreachable: this settlement is
+            // only called for a sole contender.
+            debug_assert!(
+                false,
+                "street-bet-clear gate fell through: is_fold_win={is_fold_win}"
+            );
+            state.street_bet = [0; MAX_SEATS];
+        }
         state.current_bet = 0;
         state.turn = None;
         state.phase = Phase::Complete;
