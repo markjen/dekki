@@ -2284,14 +2284,34 @@ impl Holdem {
         // combination reaches it; it is kept as
         // the proved, named decision, and the
         // trailing `else` is unreachable and
-        // returns no pots defensively.
+        // returns no pots defensively. The
+        // winners-clearing step inside the
+        // decomposition branch below is
+        // likewise gated by the Verus-proved
+        // `current_pots_winners_clearing_is_chosen`
+        // (#79): chosen exactly when the
+        // contributions decomposed, and never
+        // otherwise, so clearing the
+        // decomposed pots' winners for the
+        // mid-hand view keys on the proved
+        // predicate rather than the bare
+        // decomposed half, whose exact value
+        // it is. Inside the decomposition
+        // branch that half is necessarily
+        // true when reached — the
+        // decomposition conjunct above it
+        // fixes the decomposition succeeded
+        // — so the clearing decision is
+        // unchanged.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
         let decomposed_ok = decomposed.is_ok();
         if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
             let mut pots =
                 decomposed.expect("decomposition chosen exactly when decomposition succeeded");
-            for pot in &mut pots {
-                pot.winners.clear();
+            if dekki_ledger::current_pots_winners_clearing_is_chosen(decomposed_ok) {
+                for pot in &mut pots {
+                    pot.winners.clear();
+                }
             }
             pots
         } else if dekki_ledger::current_pots_empty_fallback_is_chosen(decomposed_ok) {
