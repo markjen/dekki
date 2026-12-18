@@ -14136,3 +14136,58 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the wager
+/// minimum-target listing
+/// branch is chosen in the
+/// Hold'em module's
+/// `legal_actions`: exactly
+/// when a wager range is
+/// present (`has_wager`), so
+/// destructuring the range
+/// for its minimum target in
+/// the offered-wager
+/// let-chain is computed for
+/// listing the WagerTo
+/// action. With no wager
+/// range the minimum-target
+/// listing is never
+/// computed; the absent
+/// minimum-target listing is
+/// what keeps that
+/// destructuring unreachable
+/// when no wager is offered.
+/// The Hold'em module calls
+/// this for its production
+/// minimum-target listing
+/// gating decision, so
+/// gating that listing keys
+/// on the proved predicate
+/// directly rather than the
+/// bare wager-presence half,
+/// whose exact value this
+/// predicate carries
+/// through. It follows
+/// [`excess_entry_lookup_scan_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn wager_min_target_listing_is_chosen(has_wager: bool) -> bool {
+    has_wager
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the minimum-target listing
+// branch being chosen to exactly a wager range being
+// present — chosen when the wager-presence half is true,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn wager_min_target_listing_is_chosen(has_wager: bool)
+        -> (result: bool)
+        ensures
+            result == has_wager,
+    {
+        has_wager
+    }
+}
