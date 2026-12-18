@@ -2322,12 +2322,36 @@ impl Holdem {
         // — so the return decision is
         // unchanged, and the gate's
         // not-chosen arm returns no pots
+        // defensively. The decomposed-pots
+        // extraction step inside the
+        // decomposition branch below is
+        // likewise gated by the Verus-proved
+        // `current_pots_decomposed_extraction_is_chosen`
+        // (#79): chosen exactly when the
+        // contributions decomposed, and never
+        // otherwise, so extracting the
+        // decomposed pots for the mid-hand
+        // view keys on the proved
+        // predicate rather than the bare
+        // decomposed half, whose exact value
+        // it is. Inside the decomposition
+        // branch that half is necessarily
+        // true when reached — the
+        // decomposition conjunct above it
+        // fixes the decomposition succeeded
+        // — so the extraction decision is
+        // unchanged, and the gate's
+        // not-chosen arm extracts no pots
         // defensively.
         let decomposed = pots::decompose(&contributions, &folded, &[], state.button, state.seats());
         let decomposed_ok = decomposed.is_ok();
         if dekki_ledger::current_pots_decomposition_is_chosen(decomposed_ok) {
             let mut pots =
-                decomposed.expect("decomposition chosen exactly when decomposition succeeded");
+                if dekki_ledger::current_pots_decomposed_extraction_is_chosen(decomposed_ok) {
+                    decomposed.expect("decomposition chosen exactly when decomposition succeeded")
+                } else {
+                    Vec::new()
+                };
             if dekki_ledger::current_pots_winners_clearing_is_chosen(decomposed_ok) {
                 for pot in &mut pots {
                     pot.winners.clear();
