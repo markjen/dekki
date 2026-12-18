@@ -42,14 +42,14 @@ use dekki_ledger::{
     close_streets_last_acted_bet_reset_is_chosen, close_streets_last_aggressor_reset_is_chosen,
     close_streets_last_full_raise_reset_is_chosen, close_streets_river_aggressor_reset_is_chosen,
     close_streets_street_advance_is_chosen, close_streets_street_bet_reset_is_chosen,
-    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
-    config_refusal_is_chosen, configured_button_deal_is_admissible,
-    configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
-    configured_deal_is_admissible, configured_deal_refusal_absent_is_chosen,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips,
-    contender_drop_absent_is_chosen, contender_drop_is_chosen, contender_is_admissible,
-    contender_is_rankable, contender_listing_absent_is_chosen, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    close_streets_turn_seating_is_chosen, config_invalid_blinds_refusal_is_chosen, config_is_valid,
+    config_refusal_absent_is_chosen, config_refusal_is_chosen,
+    configured_button_deal_is_admissible, configured_button_deal_refusal_absent_is_chosen,
+    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
+    configured_deal_refusal_absent_is_chosen, configured_deal_refusal_is_chosen,
+    conserved_total_after_chips, contender_drop_absent_is_chosen, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contender_listing_absent_is_chosen,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposed_extraction_is_chosen,
     current_pots_decomposed_return_is_chosen, current_pots_decomposition_is_chosen,
@@ -8273,4 +8273,25 @@ fn close_streets_board_dealt_event_is_chosen_exactly_when_street_is_not_river() 
     // river close never does.
     assert!(close_streets_board_dealt_event_is_chosen(true));
     assert!(!close_streets_board_dealt_event_is_chosen(false));
+}
+
+#[test]
+fn close_streets_turn_seating_is_chosen_exactly_when_betting_resumes() {
+    // The Verus contract (#79) pins the
+    // turn-seating step being chosen to
+    // exactly betting resuming on the
+    // newly advanced street. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls for
+    // its turn-seating gating in
+    // `Holdem::close_streets`, where
+    // the betting-resumption branch
+    // around the step is only entered
+    // when betting resumes: resumed
+    // betting always seats the turn at
+    // the first seat needing action
+    // clockwise from the button, and
+    // an all-in runout never does.
+    assert!(close_streets_turn_seating_is_chosen(true));
+    assert!(!close_streets_turn_seating_is_chosen(false));
 }

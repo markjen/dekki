@@ -16035,3 +16035,67 @@ verus! {
         street_is_not_river
     }
 }
+
+/// Whether the turn-seating
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::close_streets`:
+/// exactly when betting
+/// resumes on the newly
+/// advanced street
+/// (`betting_resumes`), so
+/// this step seats the turn
+/// at the first seat needing
+/// action clockwise from the
+/// button, immediately after
+/// the BoardDealt event. The
+/// betting-resumption branch
+/// around this step is only
+/// entered when betting
+/// resumes, so it is
+/// necessarily resumed when
+/// this step runs and the
+/// turn seating is always
+/// chosen. When betting does
+/// not resume the turn
+/// seating is never chosen,
+/// so no turn is seated
+/// before the all-in runout.
+/// The Hold'em module calls
+/// this for its production
+/// turn-seating gating
+/// decision, so seating the
+/// turn keys on the proved
+/// predicate directly rather
+/// than the bare
+/// betting-resumes half,
+/// whose exact value this
+/// predicate carries through.
+/// It follows
+/// [`close_streets_board_dealt_event_is_chosen`],
+/// its sibling among the
+/// close-streets gates, in
+/// the BoardDealt event it
+/// continues.
+#[cfg(not(dekki_verus))]
+pub const fn close_streets_turn_seating_is_chosen(betting_resumes: bool) -> bool {
+    betting_resumes
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the turn-seating step being
+// chosen to exactly betting resuming on the newly
+// advanced street (which the betting-resumption branch
+// around this step in `close_streets` has established by
+// only being entered when betting resumes) — chosen when
+// the betting-resumes half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn close_streets_turn_seating_is_chosen(betting_resumes: bool)
+        -> (result: bool)
+        ensures
+            result == betting_resumes,
+    {
+        betting_resumes
+    }
+}
