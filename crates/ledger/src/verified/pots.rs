@@ -13821,3 +13821,54 @@ verus! {
         single_contributor
     }
 }
+
+/// Whether the reopening
+/// scan branch is chosen in
+/// the Hold'em module's
+/// `State::may_raise`:
+/// exactly when the seat is
+/// seated (`seated`), so the
+/// reopening half
+/// (`may_raise_after`) is
+/// computed for the
+/// may-raise decision. An
+/// unseated seat never
+/// computes the reopening
+/// half, so it never
+/// indexes per-seat state;
+/// the absent reopening
+/// scan is what keeps that
+/// indexing unreachable.
+/// The Hold'em module calls
+/// this for its production
+/// reopening gating
+/// decision, so gating that
+/// half keys on the proved
+/// predicate directly
+/// rather than the bare
+/// seated half, whose exact
+/// value this predicate
+/// carries through. It
+/// follows
+/// [`eligible_contender_scan_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn may_raise_reopening_scan_is_chosen(seated: bool) -> bool {
+    seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the reopening scan branch
+// being chosen to exactly the seat being seated — chosen
+// when the seated half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn may_raise_reopening_scan_is_chosen(seated: bool)
+        -> (result: bool)
+        ensures
+            result == seated,
+    {
+        seated
+    }
+}
