@@ -3949,10 +3949,20 @@ impl GameModule for Holdem {
                 // seated half still short-circuits
                 // before the folded-array read below,
                 // so an unseated owner never indexes
-                // past the table.
+                // past the table. That gating is
+                // itself the Verus-proved
+                // `showdown_reveal_scan_is_chosen`
+                // (#79): chosen exactly when the
+                // owner is seated, and never
+                // otherwise, so the reveal half
+                // below is computed only for a
+                // seated owner, keying on the
+                // proved predicate rather than the
+                // bare seated half, whose exact
+                // value it is.
                 dekki_ledger::showdown_seated_complete_contender_reveal_is_consistent(
                     owner_is_seated,
-                    owner_is_seated
+                    dekki_ledger::showdown_reveal_scan_is_chosen(owner_is_seated)
                         && dekki_ledger::showdown_complete_contender_reveal_is_consistent(
                             dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
                             dekki_ledger::showdown_contender_reveal_is_consistent(
