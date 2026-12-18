@@ -109,12 +109,12 @@ use dekki_ledger::{
     turn_is_absent, uncalled_excess_amount, uncalled_scan_step, unseated_seat_is_empty,
     viewer_is_hand_owner, wager_additional_chips, wager_ceiling_absent_is_chosen,
     wager_ceiling_is_chosen, wager_is_admissible, wager_is_full, wager_is_offered,
-    wager_may_be_offered, wager_offer_absent_is_chosen, wager_range, wager_range_absent_is_chosen,
-    wager_range_is_chosen, wager_refusal_absent_is_chosen, wager_refusal_is_chosen,
-    wager_target_is_legal, winner_absent_is_chosen, winner_bad_seat_refusal_is_chosen,
-    winner_duplicate_absent_is_chosen, winner_duplicate_refusal_is_chosen,
-    winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
-    winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
+    wager_may_be_offered, wager_min_target_listing_is_chosen, wager_offer_absent_is_chosen,
+    wager_range, wager_range_absent_is_chosen, wager_range_is_chosen,
+    wager_refusal_absent_is_chosen, wager_refusal_is_chosen, wager_target_is_legal,
+    winner_absent_is_chosen, winner_bad_seat_refusal_is_chosen, winner_duplicate_absent_is_chosen,
+    winner_duplicate_refusal_is_chosen, winner_ineligible_refusal_is_chosen, winner_is_admissible,
+    winner_is_eligible, winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
     winnerless_pot_absent_is_chosen, winnerless_pot_is_refused, winnerless_pot_is_skipped,
     wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
@@ -7632,4 +7632,21 @@ fn excess_entry_lookup_scan_is_chosen_exactly_when_excess_present() {
     // never does.
     assert!(excess_entry_lookup_scan_is_chosen(true));
     assert!(!excess_entry_lookup_scan_is_chosen(false));
+}
+
+#[test]
+fn wager_min_target_listing_is_chosen_exactly_when_wager_present() {
+    // The Verus contract (#79) pins the
+    // minimum-target listing branch
+    // being chosen to exactly a wager
+    // range being present. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls for its
+    // minimum-target listing gating in
+    // `legal_actions`: a present wager
+    // range always computes the
+    // minimum-target listing, and no
+    // wager range never does.
+    assert!(wager_min_target_listing_is_chosen(true));
+    assert!(!wager_min_target_listing_is_chosen(false));
 }

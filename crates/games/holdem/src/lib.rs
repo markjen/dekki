@@ -3287,8 +3287,25 @@ impl GameModule for Holdem {
         // both present and absent, which
         // `wager_is_offered` excludes, so it is
         // unreachable and likewise lists no WagerTo
-        // action defensively.
+        // action defensively. The minimum-target
+        // listing in the offered-wager let-chain
+        // below is likewise gated by the
+        // Verus-proved
+        // `wager_min_target_listing_is_chosen`
+        // (#79): chosen exactly when a wager
+        // range is present, and never otherwise,
+        // so destructuring the range for its
+        // minimum target is computed only when a
+        // wager is offered, keying on the proved
+        // predicate rather than the bare
+        // wager-presence half, whose exact value
+        // it is. In the let-chain that half is
+        // necessarily true when reached — the
+        // offered-wager conjunct above it fixes
+        // the range present — so the listing
+        // decision is unchanged.
         if dekki_ledger::wager_is_offered(options.wager)
+            && dekki_ledger::wager_min_target_listing_is_chosen(options.wager.is_some())
             && let Some((min_target, _)) = options.wager
         {
             actions.push(Action::WagerTo(min_target));
