@@ -1030,6 +1030,118 @@ impl BigTwoRun {
         Some(self.validated_unoccupied_position_counts()?[seat_index(seat)])
     }
 
+    /// Repeated finishing positions per seat for the whole run,
+    /// in seat order: each entry is how many of the four
+    /// finishing positions that seat has occupied at least
+    /// twice in genuine recorded hands, or `None` when it has
+    /// no genuine recorded hand yet.
+    /// [`Self::distinct_position_counts`] names how many
+    /// positions a seat has occupied and
+    /// [`Self::position_counts`] leaves a caller rendering how
+    /// much of that spread is habit rather than a one-off to
+    /// count the entries above one in its placement row; this
+    /// is that count — a count of 0 means no position has
+    /// repeated yet (a single hand included), while a count
+    /// equal to the distinct count means every occupied
+    /// position has been occupied at least twice. The count
+    /// never exceeds the distinct count. Validation matches
+    /// [`Self::position_counts`]: only recorded results genuine
+    /// under either ending count (the ending may be toggled
+    /// between hands, #550), and a run whose numbering
+    /// disagrees with its results, or whose recorded results
+    /// disagree with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]), reports `None`
+    /// for every seat.
+    #[must_use]
+    pub fn repeated_position_counts(&self) -> [Option<u8>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for ((count, row), distinct) in counts
+            .iter_mut()
+            .zip(self.position_counts())
+            .zip(self.distinct_position_counts())
+        {
+            let repeated = row.iter().filter(|entries| **entries > 1).count();
+            *count = distinct.and_then(|_| u8::try_from(repeated).ok());
+        }
+        counts
+    }
+
+    /// The repeated finishing-position count of `seat` across
+    /// the run: exactly the `seat` entry of
+    /// [`Self::repeated_position_counts`], with the same
+    /// validation — only genuine recorded results count, and a
+    /// numbering- or folded-history-inconsistent run reports
+    /// no count for any seat. The outer `Option` says whether
+    /// `seat` exists at all and the inner one whether it has a
+    /// genuine recorded hand yet, so a fresh run reports
+    /// `Some(None)` for every seat. Indexing
+    /// `repeated_position_counts()` by `seat.0 - 1` unchecked
+    /// panics for a seat that does not exist; like
+    /// [`Self::unoccupied_position_count_for`], a `seat` that
+    /// is not one of the four seats has no repeated-position
+    /// count.
+    #[must_use]
+    pub fn repeated_position_count_for(&self, seat: Seat) -> Option<Option<u8>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.repeated_position_counts()[seat_index(seat)])
+    }
+
+    /// Repeated finishing positions per seat for the whole run,
+    /// strictly validated: exactly
+    /// [`Self::repeated_position_counts`], or no counts at
+    /// all. That helper filters a recorded result not genuine
+    /// under either ending out of the scan and reports
+    /// `[None; 4]` for a run whose numbering or folded history
+    /// disowns its results, so its answer for a disowned run
+    /// is indistinguishable from a fresh run's — a caller
+    /// rendering or persisting the counts cannot tell "no
+    /// hands yet" from "this history cannot be trusted". Like
+    /// [`Self::validated_unoccupied_position_counts`], this
+    /// reports no counts when the numbering disagrees with the
+    /// results, when any recorded result is not genuine under
+    /// either ending, or when the recorded results disagree
+    /// with the hands this run folded; a fresh run reports
+    /// `Some([None; 4])`, and a genuine run's counts are
+    /// exactly [`Self::repeated_position_counts`] (every
+    /// recorded result counts, so once a hand has completed
+    /// every seat has a count).
+    #[must_use]
+    pub fn validated_repeated_position_counts(&self) -> Option<[Option<u8>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.repeated_position_counts())
+    }
+
+    /// The repeated finishing-position count of `seat` across
+    /// the run, strictly validated: exactly the `seat` entry
+    /// of [`Self::validated_repeated_position_counts`], or no
+    /// count at all. [`Self::repeated_position_count_for`]
+    /// filters a recorded result not genuine under either
+    /// ending out of the scan and reports `Some(None)` for a
+    /// run whose numbering or folded history disowns its
+    /// results, so its answer for a disowned run is
+    /// indistinguishable from a fresh run's — a caller
+    /// rendering or persisting one seat's count cannot tell
+    /// "no hands yet" from "this history cannot be trusted".
+    /// Like [`Self::validated_repeated_position_counts`], this
+    /// reports no count when the numbering disagrees with the
+    /// results, when any recorded result is not genuine under
+    /// either ending, or when the recorded results disagree
+    /// with the hands this run folded; a fresh run reports
+    /// `Some(None)` for every seat, and a genuine run's count
+    /// is exactly [`Self::repeated_position_count_for`]. Like
+    /// [`Self::repeated_position_count_for`], a `seat` that is
+    /// not one of the four seats has no repeated-position
+    /// count.
+    #[must_use]
+    pub fn validated_repeated_position_count_for(&self, seat: Seat) -> Option<Option<u8>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_repeated_position_counts()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -20262,6 +20374,137 @@ mod tests {
         assert_eq!(skipped.unoccupied_position_counts(), [None; 4]);
         assert_eq!(skipped.unoccupied_position_count_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_unoccupied_position_counts(), None);
+    }
+
+    #[test]
+    fn repeated_position_counts_report_each_seats_repeated_positions() {
+        // Fresh run: no seat has a count yet, and a non-seat has
+        // none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.repeated_position_counts(), [None; 4]);
+        assert_eq!(fresh.validated_repeated_position_counts(), Some([None; 4]));
+        assert_eq!(fresh.repeated_position_count_for(Seat(1)), Some(None));
+        assert_eq!(
+            fresh.validated_repeated_position_count_for(Seat(4)),
+            Some(None)
+        );
+        assert_eq!(fresh.repeated_position_count_for(Seat(0)), None);
+        assert_eq!(fresh.repeated_position_count_for(Seat(5)), None);
+        assert_eq!(fresh.validated_repeated_position_count_for(Seat(5)), None);
+
+        // Three genuine hands, covering both endings, in which
+        // every seat occupies three distinct positions once
+        // each: nothing has repeated yet.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([3, 1, 4, 2], [0, 4, 0, 0]),
+                genuine([2, 4, 1, 3], [4, 0, 5, 3]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(0); 4];
+        assert_eq!(run.repeated_position_counts(), expected);
+        assert_eq!(run.validated_repeated_position_counts(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.repeated_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_repeated_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // Repeated never exceeds distinct.
+        for (distinct, repeated) in run
+            .distinct_position_counts()
+            .iter()
+            .zip(run.repeated_position_counts())
+        {
+            assert!(repeated.expect("repeated") <= distinct.expect("distinct"));
+        }
+
+        // A single genuine hand repeats nothing.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.repeated_position_counts(), [Some(0); 4]);
+        assert_eq!(
+            single.validated_repeated_position_counts(),
+            Some([Some(0); 4])
+        );
+
+        // Seats that only swap the ends: seats 1 and 4 occupy
+        // each end once, while seats 2 and 3 repeat their
+        // positions.
+        let swapped = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([4, 2, 3, 1], [5, 0, 0, 0]),
+            ],
+            hand_number: 3,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(
+            swapped.repeated_position_counts(),
+            [Some(0), Some(1), Some(1), Some(0)]
+        );
+
+        // Two orders each dealt twice: every seat has occupied
+        // two positions, each of them twice, so the repeated
+        // count equals the distinct count.
+        let doubled = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [0, 0, 5, 0]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [0, 0, 5, 0]),
+            ],
+            hand_number: 5,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(doubled.repeated_position_counts(), [Some(2); 4]);
+        assert_eq!(
+            doubled.validated_repeated_position_counts(),
+            Some([Some(2); 4])
+        );
+        assert_eq!(doubled.distinct_position_counts(), [Some(2); 4]);
+
+        // A recorded result genuine under neither ending counts
+        // for nobody (as in `distinct_position_counts`), and the
+        // validated form refuses the run outright.
+        let mut mixed = doubled.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 6;
+        assert_eq!(mixed.repeated_position_counts(), [Some(2); 4]);
+        assert_eq!(mixed.validated_repeated_position_counts(), None);
+        assert_eq!(mixed.validated_repeated_position_count_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns
+        // them all.
+        let mut skipped = doubled.clone();
+        skipped.hand_number = 7;
+        assert_eq!(skipped.repeated_position_counts(), [None; 4]);
+        assert_eq!(skipped.repeated_position_count_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_repeated_position_counts(), None);
     }
 
     #[test]
