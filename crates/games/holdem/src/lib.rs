@@ -2749,13 +2749,35 @@ impl Holdem {
         // exactly what `next_last_full_raise` returns
         // for that arm — so skipping the assignment
         // there keeps the recorded raise size
-        // identical.
+        // identical. The absent-resize branch is likewise
+        // the Verus-proved
+        // `apply_wager_last_full_raise_resize_absent_is_chosen`
+        // (#79): chosen exactly when the wager is not a
+        // full raise, and never otherwise, so leaving
+        // `last_full_raise` unchanged keys on the proved
+        // predicate rather than the bare fallthrough
+        // after the resize branch. In its `else if` the
+        // full-raise half is therefore always false —
+        // fixed by the resize branch above it — so no
+        // other combination reaches it; it is kept as
+        // the proved, named decision, and the trailing
+        // `else` is unreachable and leaves
+        // `last_full_raise` unchanged defensively.
         if dekki_ledger::apply_wager_last_full_raise_resize_is_chosen(full_raise) {
             state.last_full_raise = dekki_ledger::next_last_full_raise(
                 full_raise,
                 target,
                 state.current_bet,
                 state.last_full_raise,
+            );
+        } else if dekki_ledger::apply_wager_last_full_raise_resize_absent_is_chosen(full_raise) {
+            // Short all-in: `last_full_raise` unchanged.
+        } else {
+            // Unreachable: the resize branch above fixes
+            // the full-raise half false here.
+            debug_assert!(
+                false,
+                "last-full-raise resize branch choice fell through: full_raise={full_raise}"
             );
         }
         state.current_bet = target;
