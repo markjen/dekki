@@ -393,6 +393,104 @@ impl BigTwoRun {
         Some(self.validated_position_counts()?[seat_index(seat)])
     }
 
+    /// Total finishing position per seat for the whole run, in
+    /// seat order: each entry sums the seat's 1-based finishing
+    /// positions over the recorded hands, so it is the
+    /// position-weighted row sum of [`Self::position_counts`]
+    /// and lower is better. [`Self::standings`] counts only
+    /// wins and [`Self::position_counts`] leaves a caller
+    /// breaking a standings tie to weight the placement tally
+    /// itself; this is that single comparable number — two
+    /// seats level on wins are separated by who finished nearer
+    /// the front across the run, and the entries together sum
+    /// to ten per genuine recorded hand (1 + 2 + 3 + 4).
+    /// Validation matches [`Self::position_counts`]: only
+    /// recorded results genuine under either ending count (the
+    /// ending may be toggled between hands, #550), and a run
+    /// whose numbering disagrees with its results, or whose
+    /// recorded results disagree with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]), totals zero for
+    /// every seat.
+    #[must_use]
+    pub fn position_totals(&self) -> [u32; SEATS as usize] {
+        let mut totals = [0u32; SEATS as usize];
+        for (seat, row) in self.position_counts().iter().enumerate() {
+            for (position, count) in row.iter().enumerate() {
+                let weight = u32::try_from(position + 1).unwrap_or(u32::MAX);
+                totals[seat] = totals[seat].saturating_add(count.saturating_mul(weight));
+            }
+        }
+        totals
+    }
+
+    /// The total finishing position of `seat` across the run:
+    /// exactly the `seat` entry of [`Self::position_totals`],
+    /// with the same validation — only genuine recorded
+    /// results count, and a numbering- or
+    /// folded-history-inconsistent run totals zero for every
+    /// seat. Indexing `position_totals()` by `seat.0 - 1`
+    /// unchecked panics for a seat that does not exist; like
+    /// [`Self::wins_for`], a `seat` that is not one of the
+    /// four seats has no total.
+    #[must_use]
+    pub fn position_total_for(&self, seat: Seat) -> Option<u32> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.position_totals()[seat_index(seat)])
+    }
+
+    /// Total finishing position per seat for the whole run,
+    /// strictly validated: exactly [`Self::position_totals`],
+    /// or no totals at all. That helper filters a recorded
+    /// result not genuine under either ending out of the sum
+    /// and reports `[0; 4]` for a run whose numbering or
+    /// folded history disowns its results, so its answer for a
+    /// disowned run is indistinguishable from a fresh run's —
+    /// a caller rendering or persisting the totals cannot tell
+    /// "no hands yet" from "this history cannot be trusted".
+    /// Like [`Self::validated_position_counts`], this reports
+    /// no totals when the numbering disagrees with the
+    /// results, when any recorded result is not genuine under
+    /// either ending, or when the recorded results disagree
+    /// with the hands this run folded; a fresh run reports
+    /// `Some([0; 4])`, and a genuine run's totals are exactly
+    /// [`Self::position_totals`] (every recorded result
+    /// counts, so the entries sum to ten times
+    /// [`Self::completed_hands`]).
+    #[must_use]
+    pub fn validated_position_totals(&self) -> Option<[u32; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.position_totals())
+    }
+
+    /// The total finishing position of `seat` across the run,
+    /// strictly validated: exactly the `seat` entry of
+    /// [`Self::validated_position_totals`], or no total at
+    /// all. [`Self::position_total_for`] filters a recorded
+    /// result not genuine under either ending out of the sum
+    /// and reports `Some(0)` for a run whose numbering or
+    /// folded history disowns its results, so its answer for a
+    /// disowned run is indistinguishable from a fresh run's —
+    /// a caller rendering or persisting one seat's total
+    /// cannot tell "no hands yet" from "this history cannot be
+    /// trusted". Like [`Self::validated_position_totals`],
+    /// this reports no total when the numbering disagrees with
+    /// the results, when any recorded result is not genuine
+    /// under either ending, or when the recorded results
+    /// disagree with the hands this run folded; a fresh run
+    /// reports `Some(0)` for every seat, and a genuine run's
+    /// total is exactly [`Self::position_total_for`]. Like
+    /// [`Self::position_total_for`], a `seat` that is not one
+    /// of the four seats has no total.
+    #[must_use]
+    pub fn validated_position_total_for(&self, seat: Seat) -> Option<u32> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_position_totals()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -19002,6 +19100,84 @@ mod tests {
         assert_eq!(skipped.position_counts(), [[0; 4]; 4]);
         assert_eq!(skipped.position_counts_for(Seat(3)), Some([0; 4]));
         assert_eq!(skipped.validated_position_counts(), None);
+    }
+
+    #[test]
+    fn position_totals_sum_finishing_positions_per_seat() {
+        // Fresh run: no positions yet, and a non-seat has no total.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.position_totals(), [0; 4]);
+        assert_eq!(fresh.validated_position_totals(), Some([0; 4]));
+        assert_eq!(fresh.position_total_for(Seat(1)), Some(0));
+        assert_eq!(fresh.validated_position_total_for(Seat(4)), Some(0));
+        assert_eq!(fresh.position_total_for(Seat(0)), None);
+        assert_eq!(fresh.position_total_for(Seat(5)), None);
+        assert_eq!(fresh.validated_position_total_for(Seat(5)), None);
+
+        // Three genuine hands, covering both endings: standard
+        // [3, 1, 4, 2], stop-on-first-out [2, 4, 1, 3], then
+        // standard [1, 3, 2, 4].
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([3, 1, 4, 2], [0, 4, 0, 0]),
+                genuine([2, 4, 1, 3], [4, 0, 5, 3]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // Seat 1: 2+3+1, seat 2: 4+1+3, seat 3: 1+4+2, seat 4: 3+2+4.
+        let expected = [6, 8, 7, 9];
+        assert_eq!(run.position_totals(), expected);
+        assert_eq!(run.validated_position_totals(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.position_total_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_position_total_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The totals are the position-weighted row sums of the
+        // placement tally, and together sum to ten per hand.
+        for (seat, row) in run.position_counts().iter().enumerate() {
+            let weighted: u32 = row
+                .iter()
+                .enumerate()
+                .map(|(position, count)| (position as u32 + 1) * count)
+                .sum();
+            assert_eq!(weighted, expected[seat]);
+        }
+        assert_eq!(expected.iter().sum::<u32>(), 30);
+
+        // A recorded result genuine under neither ending counts for
+        // nobody (as in `position_counts`), and the validated form
+        // refuses the run outright.
+        let mut mixed = run.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.position_totals(), expected);
+        assert_eq!(mixed.validated_position_totals(), None);
+        assert_eq!(mixed.validated_position_total_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns them all.
+        let mut skipped = run.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.position_totals(), [0; 4]);
+        assert_eq!(skipped.position_total_for(Seat(3)), Some(0));
+        assert_eq!(skipped.validated_position_totals(), None);
     }
 
     #[test]
