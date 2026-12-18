@@ -50,8 +50,8 @@ use dekki_ledger::{
     decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
     eligible_for_layer, eligible_seats_are_valid, empty_credit_absent_is_chosen,
     empty_credit_is_chosen, empty_decompose_absent_is_chosen, empty_decompose_is_chosen,
-    empty_showdown_is_chosen, excess_return_absent_is_chosen, excess_return_is_admissible,
-    excess_return_is_chosen, excess_virtual_return_absent_is_chosen,
+    empty_showdown_absent_is_chosen, empty_showdown_is_chosen, excess_return_absent_is_chosen,
+    excess_return_is_admissible, excess_return_is_chosen, excess_virtual_return_absent_is_chosen,
     excess_virtual_return_is_chosen, extend_layer_amount, final_run_flush_absent_is_chosen,
     final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
     fold_offer_absent_is_chosen, fold_refusal_absent_is_chosen, fold_refusal_is_chosen,
@@ -7402,4 +7402,21 @@ fn show_seat_drop_absent_is_chosen_exactly_when_ranked() {
     // an unranked seat never does.
     assert!(show_seat_drop_absent_is_chosen(true));
     assert!(!show_seat_drop_absent_is_chosen(false));
+}
+
+#[test]
+fn empty_showdown_absent_is_chosen_exactly_when_some_ranked() {
+    // The Verus contract (#79) pins the
+    // absent empty-showdown branch
+    // being chosen to exactly at
+    // least one contender being
+    // ranked. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls in
+    // `evaluate_showdown`: a ranked
+    // contender proceeds to show
+    // order and reveal, and no
+    // ranked contender never does.
+    assert!(empty_showdown_absent_is_chosen(true));
+    assert!(!empty_showdown_absent_is_chosen(false));
 }
