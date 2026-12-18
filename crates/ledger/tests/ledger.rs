@@ -85,10 +85,10 @@ use dekki_ledger::{
     live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
     may_raise_reopening_scan_is_chosen, min_full_wager_target,
     move_to_pot_contribution_credit_is_chosen, move_to_pot_stack_debit_is_chosen,
-    move_to_pot_street_bet_credit_is_chosen, multiway_blind_seats_is_chosen,
-    multiway_first_actor_is_chosen, next_clockwise_seat, next_last_full_raise,
-    not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen, odd_chip_distance,
-    offered_all_in_total, open_run_flush_absent_is_chosen, open_run_is_flushed,
+    move_to_pot_street_bet_credit_is_chosen, move_to_pot_success_return_is_chosen,
+    multiway_blind_seats_is_chosen, multiway_first_actor_is_chosen, next_clockwise_seat,
+    next_last_full_raise, not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen,
+    odd_chip_distance, offered_all_in_total, open_run_flush_absent_is_chosen, open_run_is_flushed,
     opening_current_bet, pot_holds_chips, ranked_seat_reveal_absent_is_chosen,
     ranked_seat_reveal_is_chosen, refund_credit_absent_is_chosen, refund_credit_is_chosen,
     refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible,
@@ -7885,4 +7885,21 @@ fn move_to_pot_stack_debit_is_chosen_exactly_when_the_stack_debit_succeeds() {
     // one never does.
     assert!(move_to_pot_stack_debit_is_chosen(true));
     assert!(!move_to_pot_stack_debit_is_chosen(false));
+}
+
+#[test]
+fn move_to_pot_success_return_is_chosen_exactly_when_the_stack_debit_succeeds() {
+    // The Verus contract (#79) pins the
+    // success return step being chosen
+    // to exactly the stack debit having
+    // succeeded. These cases pin the
+    // same answer at the API the
+    // Hold'em module calls for its
+    // success return gating in
+    // `Holdem::move_to_pot`: a
+    // successful stack debit always
+    // returns success, and a refused
+    // one never does.
+    assert!(move_to_pot_success_return_is_chosen(true));
+    assert!(!move_to_pot_success_return_is_chosen(false));
 }

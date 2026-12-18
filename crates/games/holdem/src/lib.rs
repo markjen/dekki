@@ -2513,7 +2513,22 @@ impl Holdem {
         } else {
             unreachable!("contribution credit gate repeats the successful stack debit above")
         }
-        Ok(())
+        // The success return step is gated by the
+        // Verus-proved
+        // `move_to_pot_success_return_is_chosen`
+        // (#79): chosen exactly when the stack debit
+        // succeeded, and never otherwise, so returning
+        // success keys on the proved predicate rather
+        // than the bare stack-debited half, whose exact
+        // value it is. The debit above returns early on
+        // refusal, so that half is necessarily true when
+        // reached and the return decision is unchanged;
+        // the gate's not-chosen arm is unreachable here.
+        if dekki_ledger::move_to_pot_success_return_is_chosen(stack_debited) {
+            Ok(())
+        } else {
+            unreachable!("success return gate repeats the successful stack debit above")
+        }
     }
 
     /// Check a bet/raise to `target` and return `(additional_chips,

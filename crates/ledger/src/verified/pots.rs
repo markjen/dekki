@@ -14878,3 +14878,55 @@ verus! {
         stack_debited
     }
 }
+
+/// Whether the success return
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::move_to_pot`:
+/// exactly when the stack
+/// debit succeeded
+/// (`stack_debited`), so the
+/// completed move into the
+/// pot returns success. When
+/// the stack debit was
+/// refused the amount does
+/// not fit the stack behind,
+/// and the success return is
+/// never chosen. The Hold'em
+/// module calls this for its
+/// production success return
+/// gating decision, so gating
+/// that return keys on the
+/// proved predicate directly
+/// rather than the bare
+/// stack-debited half, whose
+/// exact value this predicate
+/// carries through. It
+/// follows
+/// [`move_to_pot_stack_debit_is_chosen`],
+/// its sibling among the
+/// holdem gates, and sits
+/// beside
+/// [`stack_after_moving_to_pot`]
+/// in the move-to-pot step it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn move_to_pot_success_return_is_chosen(stack_debited: bool) -> bool {
+    stack_debited
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the success return step being
+// chosen to exactly the stack debit having succeeded —
+// chosen when the stack-debited half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn move_to_pot_success_return_is_chosen(stack_debited: bool)
+        -> (result: bool)
+        ensures
+            result == stack_debited,
+    {
+        stack_debited
+    }
+}
