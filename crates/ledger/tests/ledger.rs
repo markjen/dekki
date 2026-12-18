@@ -21,6 +21,7 @@ use dekki_ledger::{
     all_in_call_is_chosen, all_in_is_admissible, all_in_is_call, all_in_is_offered,
     all_in_offer_absent_is_chosen, all_in_refusal_absent_is_chosen, all_in_refusal_is_chosen,
     all_in_runout_is_chosen, all_in_wager_is_chosen, apply_wager_current_bet_update_is_chosen,
+    apply_wager_last_acted_bet_update_is_chosen,
     apply_wager_last_full_raise_resize_absent_is_chosen,
     apply_wager_last_full_raise_resize_is_chosen, apply_wager_street_bet_update_is_chosen,
     automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
@@ -8031,4 +8032,26 @@ fn apply_wager_street_bet_update_is_chosen_exactly_when_the_target_equals_the_st
     // not equal to it never does.
     assert!(apply_wager_street_bet_update_is_chosen(true));
     assert!(!apply_wager_street_bet_update_is_chosen(false));
+}
+
+#[test]
+fn apply_wager_last_acted_bet_update_is_chosen_exactly_when_the_target_equals_the_street_bet() {
+    // The Verus contract (#79) pins the
+    // last-acted-bet update step being
+    // chosen to exactly the wager
+    // target equaling the street bet.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls for its last-acted-bet
+    // update gating in
+    // `Holdem::apply_wager`, where the
+    // street-bet update step just
+    // before it has recorded
+    // `street_bet` at the target: a
+    // target equal to the street bet
+    // always records `last_acted_bet`
+    // at it, and a target not equal
+    // to it never does.
+    assert!(apply_wager_last_acted_bet_update_is_chosen(true));
+    assert!(!apply_wager_last_acted_bet_update_is_chosen(false));
 }

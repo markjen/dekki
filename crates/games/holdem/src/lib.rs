@@ -2840,7 +2840,45 @@ impl Holdem {
             );
             state.street_bet[i] = target;
         }
-        state.last_acted_bet[i] = Some(target);
+        // The last-acted-bet update step is
+        // gated by the Verus-proved
+        // `apply_wager_last_acted_bet_update_is_chosen`
+        // (#79): chosen exactly when the
+        // wager target equals the seat's
+        // street bet, and never otherwise,
+        // so recording `last_acted_bet` at
+        // the target keys on the proved
+        // predicate rather than the bare
+        // target-equals-street-bet half,
+        // whose exact value it is. The
+        // street-bet update step just
+        // above records `street_bet` at
+        // the target in both of its arms
+        // (and both callers call
+        // `move_to_pot` first, which
+        // credits `street_bet` up to the
+        // target), so that half is
+        // necessarily true here, the
+        // marker recorded equals the
+        // street bet, and the update
+        // decision is unchanged. The
+        // gate's not-chosen arm is
+        // unreachable here and records
+        // `last_acted_bet` defensively.
+        if dekki_ledger::apply_wager_last_acted_bet_update_is_chosen(target == state.street_bet[i])
+        {
+            state.last_acted_bet[i] = Some(target);
+        } else {
+            // Unreachable: the street-bet update
+            // above records `street_bet` at the
+            // target.
+            debug_assert!(
+                false,
+                "last-acted-bet update gate fell through: target={target} street_bet={}",
+                state.street_bet[i]
+            );
+            state.last_acted_bet[i] = Some(target);
+        }
         state.last_aggressor = Some(seat);
         // Only a river wager records the river aggressor:
         // the Verus-proved `street_is_river` (#79), the
