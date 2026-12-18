@@ -51,7 +51,8 @@ use dekki_ledger::{
     eligible_contender_scan_absent_is_chosen, eligible_for_layer, eligible_seat_absent_is_chosen,
     eligible_seats_are_valid, empty_credit_absent_is_chosen, empty_credit_is_chosen,
     empty_decompose_absent_is_chosen, empty_decompose_is_chosen, empty_showdown_absent_is_chosen,
-    empty_showdown_is_chosen, excess_contributor_scan_is_chosen, excess_return_absent_is_chosen,
+    empty_showdown_is_chosen, excess_contributor_scan_is_chosen,
+    excess_entry_lookup_scan_is_chosen, excess_return_absent_is_chosen,
     excess_return_is_admissible, excess_return_is_chosen, excess_virtual_return_absent_is_chosen,
     excess_virtual_return_is_chosen, extend_layer_amount, final_run_flush_absent_is_chosen,
     final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
@@ -7614,4 +7615,21 @@ fn excess_contributor_scan_is_chosen_exactly_when_excess_present() {
     // never does.
     assert!(excess_contributor_scan_is_chosen(true));
     assert!(!excess_contributor_scan_is_chosen(false));
+}
+
+#[test]
+fn excess_entry_lookup_scan_is_chosen_exactly_when_excess_present() {
+    // The Verus contract (#79) pins the
+    // entry lookup scan branch being
+    // chosen to exactly an uncalled
+    // excess being present. These cases
+    // pin the same answer at the API
+    // the Hold'em module calls for its
+    // entry lookup gating in
+    // `Holdem::current_pots`: a present
+    // excess always computes the
+    // entry lookup scan, and no excess
+    // never does.
+    assert!(excess_entry_lookup_scan_is_chosen(true));
+    assert!(!excess_entry_lookup_scan_is_chosen(false));
 }
