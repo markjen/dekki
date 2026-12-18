@@ -2603,13 +2603,13 @@ impl Holdem {
             );
             None
         };
-        // Full-raise classification uses the same Verus-proved
-        // `min_full_wager_target` (#79) the legal range offers,
-        // classified by the Verus-proved `wager_is_full`: the
-        // model's `isFull == target >= minFullTarget`.
+        // The minimum full target is the same Verus-proved
+        // `min_full_wager_target` (#79) the legal range offers:
+        // the model's `minFullTarget == currentBet +
+        // lastFullRaise`. The full-raise classification against
+        // it runs below, once the wager is admissible.
         let min_full =
             dekki_ledger::min_full_wager_target(state.current_bet, state.last_full_raise);
-        let is_full = dekki_ledger::wager_is_full(target, min_full);
         // The applied target guard is the Verus-proved
         // `wager_target_is_legal` (#79): the model's
         // `WagerTo(p, target)` guards — above `currentBet`, at most
@@ -2686,6 +2686,26 @@ impl Holdem {
         } else {
             unreachable!("additional-chips gate repeats the admissible wager above")
         };
+        // The full-raise classification step is gated by the
+        // Verus-proved
+        // `check_wager_full_raise_classification_is_chosen`
+        // (#79): chosen exactly when the wager is
+        // admissible, and never otherwise, so classifying
+        // the wager keys on the proved predicate rather
+        // than the bare admissible half, whose exact value
+        // it is. The refusal above returns early when not
+        // admissible, so that half is necessarily true when
+        // reached and the classification decision is
+        // unchanged; the gate's not-chosen arm is
+        // unreachable here. The classification itself is
+        // the Verus-proved `wager_is_full` (#79): the
+        // model's `isFull == target >= minFullTarget`.
+        let is_full =
+            if dekki_ledger::check_wager_full_raise_classification_is_chosen(is_admissible) {
+                dekki_ledger::wager_is_full(target, min_full)
+            } else {
+                unreachable!("full-raise classification gate repeats the admissible wager above")
+            };
         // The success return step is gated by the
         // Verus-proved
         // `check_wager_success_return_is_chosen`

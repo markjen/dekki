@@ -32,15 +32,15 @@ use dekki_ledger::{
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
-    check_wager_additional_chips_is_chosen, check_wager_success_return_is_chosen, chips_conserved,
-    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
-    config_refusal_is_chosen, configured_button_deal_is_admissible,
-    configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
-    configured_deal_is_admissible, configured_deal_refusal_absent_is_chosen,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips,
-    contender_drop_absent_is_chosen, contender_drop_is_chosen, contender_is_admissible,
-    contender_is_rankable, contender_listing_absent_is_chosen, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    check_wager_additional_chips_is_chosen, check_wager_full_raise_classification_is_chosen,
+    check_wager_success_return_is_chosen, chips_conserved, config_invalid_blinds_refusal_is_chosen,
+    config_is_valid, config_refusal_absent_is_chosen, config_refusal_is_chosen,
+    configured_button_deal_is_admissible, configured_button_deal_refusal_absent_is_chosen,
+    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
+    configured_deal_refusal_absent_is_chosen, configured_deal_refusal_is_chosen,
+    conserved_total_after_chips, contender_drop_absent_is_chosen, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contender_listing_absent_is_chosen,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposed_extraction_is_chosen,
     current_pots_decomposed_return_is_chosen, current_pots_decomposition_is_chosen,
@@ -7937,4 +7937,21 @@ fn check_wager_success_return_is_chosen_exactly_when_the_wager_is_admissible() {
     // does.
     assert!(check_wager_success_return_is_chosen(true));
     assert!(!check_wager_success_return_is_chosen(false));
+}
+
+#[test]
+fn check_wager_full_raise_classification_is_chosen_exactly_when_the_wager_is_admissible() {
+    // The Verus contract (#79) pins the
+    // full-raise classification step
+    // being chosen to exactly the wager
+    // being admissible. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls for its
+    // full-raise classification gating
+    // in `Holdem::check_wager`: an
+    // admissible wager always gets
+    // classified, and a refused one
+    // never does.
+    assert!(check_wager_full_raise_classification_is_chosen(true));
+    assert!(!check_wager_full_raise_classification_is_chosen(false));
 }
