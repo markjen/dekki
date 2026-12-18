@@ -13768,3 +13768,56 @@ verus! {
         !is_duplicate
     }
 }
+
+/// Whether the absent
+/// eligible-contender scan
+/// branch is chosen in the
+/// Hold'em module's
+/// `finish_layer`: exactly
+/// when the layer has a
+/// single contributor
+/// (`single_contributor`),
+/// so the eligible-contender
+/// half is gated off and the
+/// refund half stands
+/// instead of the scan
+/// running. Only a
+/// multi-contributor layer
+/// computes the
+/// eligible-contender half
+/// for the layer-refund
+/// decision instead. The
+/// Hold'em module calls this
+/// for its production
+/// eligible-contender gating
+/// decision, so gating that
+/// half keys on the proved
+/// predicate directly rather
+/// than the bare
+/// single-contributor half,
+/// whose exact value this
+/// predicate carries
+/// through. It follows
+/// [`winner_duplicate_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn eligible_contender_scan_absent_is_chosen(single_contributor: bool) -> bool {
+    single_contributor
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent eligible-contender
+// scan branch being chosen to exactly the layer having a
+// single contributor — chosen when the single-contributor
+// half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn eligible_contender_scan_absent_is_chosen(single_contributor: bool)
+        -> (result: bool)
+        ensures
+            result == single_contributor,
+    {
+        single_contributor
+    }
+}
