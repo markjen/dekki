@@ -13712,3 +13712,59 @@ verus! {
         !has_winners
     }
 }
+
+/// Whether the absent
+/// duplicate-winner branch
+/// is chosen in the
+/// Hold'em module's
+/// `credits`: exactly when
+/// the winner is not a
+/// duplicate
+/// (`!is_duplicate`), so
+/// the eligibility half
+/// is computed for the
+/// winner-admissibility
+/// decision instead of
+/// being gated off. Only
+/// a repeated winner is
+/// refused as a duplicate
+/// instead. The Hold'em
+/// module calls this for
+/// its production
+/// eligibility gating
+/// decision, so gating
+/// that half keys on the
+/// proved predicate
+/// directly rather than
+/// the bare negation of
+/// the duplicate half,
+/// whose exact negation
+/// this predicate carries
+/// through. It complements
+/// [`winner_duplicate_refusal_is_chosen`],
+/// the sibling over the
+/// same duplicate half,
+/// and follows
+/// [`winner_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn winner_duplicate_absent_is_chosen(is_duplicate: bool) -> bool {
+    !is_duplicate
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent duplicate-winner
+// branch being chosen to exactly the winner not being a
+// duplicate — chosen when the duplicate half is false,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn winner_duplicate_absent_is_chosen(is_duplicate: bool)
+        -> (result: bool)
+        ensures
+            result == !is_duplicate,
+    {
+        !is_duplicate
+    }
+}

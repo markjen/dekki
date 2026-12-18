@@ -1113,8 +1113,22 @@ pub fn credits(pots: &[Pot]) -> Result<Vec<(Seat, u64)>, PotsError> {
                         .filter(|&prior| prior == seat)
                         .count(),
                 ));
+            // The absent duplicate-winner branch is
+            // likewise the Verus-proved
+            // `winner_duplicate_absent_is_chosen`
+            // (#79): chosen exactly when the winner
+            // is not a duplicate, and never
+            // otherwise, so the eligibility half
+            // below is computed only for a
+            // non-duplicate winner, keying on the
+            // proved predicate rather than the bare
+            // negation of the duplicate half, whose
+            // exact negation it is. It is the
+            // complement of
+            // `winner_duplicate_refusal_is_chosen`
+            // over the same half.
             let is_eligible = seat_valid
-                && !is_duplicate
+                && dekki_ledger::winner_duplicate_absent_is_chosen(is_duplicate)
                 && dekki_ledger::winner_is_eligible(crate::count_u64(
                     pot.eligible
                         .iter()

@@ -109,8 +109,9 @@ use dekki_ledger::{
     wager_may_be_offered, wager_offer_absent_is_chosen, wager_range, wager_range_absent_is_chosen,
     wager_range_is_chosen, wager_refusal_absent_is_chosen, wager_refusal_is_chosen,
     wager_target_is_legal, winner_absent_is_chosen, winner_bad_seat_refusal_is_chosen,
-    winner_duplicate_refusal_is_chosen, winner_ineligible_refusal_is_chosen, winner_is_admissible,
-    winner_is_eligible, winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
+    winner_duplicate_absent_is_chosen, winner_duplicate_refusal_is_chosen,
+    winner_ineligible_refusal_is_chosen, winner_is_admissible, winner_is_eligible,
+    winner_refusal_absent_is_chosen, winner_refusal_is_chosen, winner_share,
     winnerless_pot_absent_is_chosen, winnerless_pot_is_refused, winnerless_pot_is_skipped,
     wrong_seat_count_refusal_is_chosen, zone_is_publicly_visible,
 };
@@ -7490,4 +7491,21 @@ fn winner_absent_is_chosen_exactly_when_no_winner() {
     // never does.
     assert!(winner_absent_is_chosen(false));
     assert!(!winner_absent_is_chosen(true));
+}
+
+#[test]
+fn winner_duplicate_absent_is_chosen_exactly_when_not_duplicate() {
+    // The Verus contract (#79) pins the
+    // absent duplicate-winner branch
+    // being chosen to exactly the
+    // winner not being a duplicate.
+    // These cases pin the same answer
+    // at the API the Hold'em module
+    // calls for its eligibility gating
+    // in `credits`: a non-duplicate
+    // winner computes the eligibility
+    // half, and a repeated winner
+    // never does.
+    assert!(winner_duplicate_absent_is_chosen(false));
+    assert!(!winner_duplicate_absent_is_chosen(true));
 }
