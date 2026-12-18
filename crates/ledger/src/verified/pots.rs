@@ -14773,3 +14773,56 @@ verus! {
         stack_debited
     }
 }
+
+/// Whether the contribution
+/// credit step is chosen in
+/// the Hold'em module's
+/// `Holdem::move_to_pot`:
+/// exactly when the stack
+/// debit succeeded
+/// (`stack_debited`), so the
+/// amount moved into the pot
+/// is credited to the seat's
+/// contribution. When the
+/// stack debit was refused
+/// there are no moved chips
+/// to credit, and the credit
+/// is never chosen. The
+/// Hold'em module calls this
+/// for its production
+/// contribution credit gating
+/// decision, so gating that
+/// credit keys on the proved
+/// predicate directly rather
+/// than the bare
+/// stack-debited half, whose
+/// exact value this predicate
+/// carries through. It
+/// follows
+/// [`move_to_pot_street_bet_credit_is_chosen`],
+/// its sibling among the
+/// holdem gates, and sits
+/// beside
+/// [`contribution_after_moving_to_pot`]
+/// in the move-to-pot step it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn move_to_pot_contribution_credit_is_chosen(stack_debited: bool) -> bool {
+    stack_debited
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the contribution credit step
+// being chosen to exactly the stack debit having
+// succeeded — chosen when the stack-debited half is true,
+// and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn move_to_pot_contribution_credit_is_chosen(stack_debited: bool)
+        -> (result: bool)
+        ensures
+            result == stack_debited,
+    {
+        stack_debited
+    }
+}
