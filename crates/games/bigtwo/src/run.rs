@@ -17580,6 +17580,98 @@ impl BigTwoRun {
         )
     }
 
+    /// Whether more seats still held the most cards
+    /// than held the fewest cards when 1-based
+    /// recorded hand `hand` ended: whether
+    /// [`Self::seats_with_max_cards_left_for_hand`]
+    /// exceeds
+    /// [`Self::seats_with_min_cards_left_for_hand`],
+    /// so it is likewise that answer over
+    /// [`Self::cards_left_by_position_for_hand`]. This
+    /// starts the max/min seats comparison helpers,
+    /// now that the distinct unique/repeated
+    /// comparisons are complete for seats with and
+    /// without each kind, for the distinct counts,
+    /// and for their total sums, over both tie sizes
+    /// and cards left. Unlike those comparisons the
+    /// two counts here do not partition `SEATS`:
+    /// seats holding neither the most nor the fewest
+    /// cards are counted by neither, so equality
+    /// does not mean each count is half of `SEATS`.
+    /// A genuine hand always reports false under the
+    /// standard ending, where only the last seat
+    /// still holds cards (one seat with the most
+    /// against the `SEATS - 1` seats that went out
+    /// with the fewest); under stop-on-first-out
+    /// only the winner holds the fewest (the
+    /// winner's 0), so it reports true exactly when
+    /// at least two of the seats still holding cards
+    /// tie for the most, and false when exactly one
+    /// of them holds the most, the two counts then
+    /// being equal. The fields are public, so
+    /// answering from `results[hand - 1]`'s
+    /// `cards_left` unchecked panics for hand 0 or a
+    /// hand past the recorded ones, and labels an
+    /// answer from a hand-built or restored run no
+    /// sequence of dealt hands could produce. Like
+    /// [`Self::result_for_hand`], a run whose
+    /// numbering disagrees with its results, that
+    /// carries a recorded result not genuine under
+    /// either ending, or whose recorded results
+    /// disagree with the hands it folded reports no
+    /// answer for any hand, and a `hand` outside the
+    /// recorded range likewise has no answer.
+    #[must_use]
+    pub fn has_more_seats_with_max_than_min_cards_left_for_hand(&self, hand: u32) -> Option<bool> {
+        Some(
+            self.seats_with_max_cards_left_for_hand(hand)?
+                > self.seats_with_min_cards_left_for_hand(hand)?,
+        )
+    }
+
+    /// Whether more seats still held the most cards
+    /// than held the fewest cards when 1-based
+    /// recorded hand `hand` ended, strictly
+    /// validated: the outer `Option` says whether
+    /// this run's history can be trusted at all, and
+    /// the inner one is exactly
+    /// [`Self::has_more_seats_with_max_than_min_cards_left_for_hand`].
+    /// That helper reports `None` both for a `hand`
+    /// outside the recorded range of a genuine run —
+    /// hand 1 of a fresh run included — and for a
+    /// run whose numbering disagrees with its
+    /// results, that carries a recorded result not
+    /// genuine under either ending, or whose
+    /// recorded results disagree with the hands it
+    /// folded, so a caller rendering or persisting a
+    /// hand's answer cannot tell "no such hand yet"
+    /// from "this history cannot be trusted". Like
+    /// [`Self::validated_has_equal_total_distinct_unique_and_total_distinct_repeated_cards_left_for_hand`],
+    /// this reports no answer at all (outer `None`)
+    /// for such a disowned run; a genuine run
+    /// reports `Some(Some(more))` for a recorded
+    /// hand, genuine under either ending, and
+    /// `Some(None)` for a `hand` outside the
+    /// recorded range. The answer is true exactly
+    /// when
+    /// [`Self::validated_seats_with_max_cards_left_for_hand`]
+    /// exceeds
+    /// [`Self::validated_seats_with_min_cards_left_for_hand`],
+    /// the more-seats-with-max-than-min-cards-left
+    /// boolean companion to the by-seat and
+    /// by-position arrays alongside
+    /// [`Self::validated_seats_with_max_cards_left_for_hand`]
+    /// and
+    /// [`Self::validated_seats_with_min_cards_left_for_hand`].
+    #[must_use]
+    pub fn validated_has_more_seats_with_max_than_min_cards_left_for_hand(
+        &self,
+        hand: u32,
+    ) -> Option<Option<bool>> {
+        self.completed_hands()?;
+        Some(self.has_more_seats_with_max_than_min_cards_left_for_hand(hand))
+    }
+
     /// Whether `hand_number` is the next hand after the recorded
     /// results: `hand_number == results.len() + 1`, the numbering
     /// [`Self::new`] starts and [`Self::finish_hand`] maintains. A
@@ -57768,6 +57860,160 @@ mod tests {
                         .validated_has_equal_total_distinct_unique_and_total_distinct_repeated_cards_left_for_hand(
                             hand
                         ),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn validated_has_more_seats_with_max_than_min_cards_left_for_hand_names_genuine_answers_and_refuses_the_rest()
+     {
+        let standard = HandResult {
+            finish_order: vec![Seat(3), Seat(1), Seat(4), Seat(2)],
+            cards_left: [0, 4, 0, 0],
+        };
+        let pair = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [5, 0, 5, 3],
+        };
+        let pair_lone_larger = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [2, 0, 2, 5],
+        };
+        let all_unique = HandResult {
+            finish_order: vec![Seat(2), Seat(4), Seat(1), Seat(3)],
+            cards_left: [4, 0, 5, 3],
+        };
+        let triple = HandResult {
+            finish_order: vec![Seat(2), Seat(1), Seat(3), Seat(4)],
+            cards_left: [5, 0, 5, 5],
+        };
+        let bogus = HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(3), Seat(4)],
+            cards_left: [0, 0, 0, 4],
+        };
+        let run_with = |results: Vec<HandResult>, hand_number: u32| BigTwoRun {
+            results,
+            hand_number,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        for hand in [0, 1, u32::MAX] {
+            assert_eq!(
+                BigTwoRun::new().has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                None
+            );
+            assert_eq!(
+                BigTwoRun::new()
+                    .validated_has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        let mixed = run_with(
+            vec![standard.clone(), pair, pair_lone_larger, all_unique, triple],
+            6,
+        );
+        // Seats with the most and fewest cards left:
+        // standard (1, 3), pair tied for the most
+        // (2, 1), pair with the lone holder larger
+        // (1, 1), all-unique (1, 1), and triple tied
+        // for the most (3, 1); the answer is whether
+        // the first count exceeds the second, so the
+        // equal counts report false, not true.
+        for (hand, most, fewest) in [(1u32, 1u8, 3u8), (2, 2, 1), (3, 1, 1), (4, 1, 1), (5, 3, 1)] {
+            let answer = most > fewest;
+            assert_eq!(
+                mixed.validated_seats_with_max_cards_left_for_hand(hand),
+                Some(Some(most)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_seats_with_min_cards_left_for_hand(hand),
+                Some(Some(fewest)),
+                "hand {hand}"
+            );
+            for counts in [
+                mixed
+                    .validated_cards_left_by_seat_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+                mixed
+                    .validated_cards_left_by_position_for_hand(hand)
+                    .expect("genuine run")
+                    .expect("recorded counts"),
+            ] {
+                let maximum = counts.into_iter().max().expect("seats");
+                let minimum = counts.into_iter().min().expect("seats");
+                let recomputed_most =
+                    u8::try_from(counts.iter().filter(|count| **count == maximum).count())
+                        .expect("seat count fits");
+                let recomputed_fewest =
+                    u8::try_from(counts.iter().filter(|count| **count == minimum).count())
+                        .expect("seat count fits");
+                assert_eq!(recomputed_most, most, "hand {hand}");
+                assert_eq!(recomputed_fewest, fewest, "hand {hand}");
+                assert_eq!(recomputed_most > recomputed_fewest, answer, "hand {hand}");
+            }
+            assert_eq!(
+                mixed.has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                Some(answer),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                Some(Some(answer)),
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                Some(mixed.has_more_seats_with_max_than_min_cards_left_for_hand(hand)),
+                "hand {hand}"
+            );
+        }
+        for hand in [0, 6, u32::MAX] {
+            assert_eq!(
+                mixed.has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                None,
+                "hand {hand}"
+            );
+            assert_eq!(
+                mixed.validated_has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                Some(None),
+                "hand {hand}"
+            );
+        }
+        for results in [
+            vec![mixed.results[0].clone(), bogus.clone()],
+            vec![bogus, mixed.results[1].clone()],
+        ] {
+            let with_bogus = run_with(results, 3);
+            for hand in [0, 1, 2, 3] {
+                assert_eq!(
+                    with_bogus.has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                    None
+                );
+                assert_eq!(
+                    with_bogus.validated_has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand}"
+                );
+            }
+        }
+        for hand_number in [0, 1, 2, 3, 4, 5, 7, u32::MAX] {
+            let inconsistent = run_with(mixed.results.clone(), hand_number);
+            for hand in [1, 2, 3, 4, 5] {
+                assert_eq!(
+                    inconsistent.has_more_seats_with_max_than_min_cards_left_for_hand(hand),
+                    None,
+                    "hand {hand} of run numbered {hand_number}"
+                );
+                assert_eq!(
+                    inconsistent
+                        .validated_has_more_seats_with_max_than_min_cards_left_for_hand(hand),
                     None,
                     "hand {hand} of run numbered {hand_number}"
                 );
