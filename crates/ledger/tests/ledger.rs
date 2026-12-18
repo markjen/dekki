@@ -98,7 +98,7 @@ use dekki_ledger::{
     segment_starts_new_run_is_chosen, show_order_entry_absent_is_chosen, show_order_is_complete,
     show_order_scan_is_chosen, show_seat_drop_absent_is_chosen, show_seat_drop_is_chosen,
     showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
-    showdown_is_all_in, showdown_reveal_is_consistent,
+    showdown_is_all_in, showdown_reveal_is_consistent, showdown_reveal_scan_is_chosen,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
     stack_after_fold_win, stack_after_moving_to_pot, stack_after_showdown_award,
     stacks_match_seats, starting_stack_is_valid, street_bet_after_moving_to_pot,
@@ -7581,4 +7581,20 @@ fn live_action_live_turn_scan_is_chosen_exactly_when_action_admissible() {
     // inadmissible action never does.
     assert!(live_action_live_turn_scan_is_chosen(true));
     assert!(!live_action_live_turn_scan_is_chosen(false));
+}
+
+#[test]
+fn showdown_reveal_scan_is_chosen_exactly_when_owner_seated() {
+    // The Verus contract (#79) pins the
+    // reveal scan branch being chosen
+    // to exactly the owner being
+    // seated. These cases pin the same
+    // answer at the API the Hold'em
+    // module calls for its reveal
+    // gating in `Holdem::card_visible`:
+    // a seated owner always computes
+    // the reveal half, and an unseated
+    // owner never does.
+    assert!(showdown_reveal_scan_is_chosen(true));
+    assert!(!showdown_reveal_scan_is_chosen(false));
 }

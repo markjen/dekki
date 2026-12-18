@@ -13980,3 +13980,54 @@ verus! {
         action_admissible
     }
 }
+
+/// Whether the showdown
+/// reveal scan branch is
+/// chosen in the Hold'em
+/// module's
+/// `Holdem::card_visible`:
+/// exactly when the hole-card
+/// owner is seated
+/// (`owner_is_seated`), so the
+/// reveal half (the
+/// folded-array read and the
+/// shown/mucked membership
+/// scans) is computed for the
+/// showdown reveal decision.
+/// An unseated owner never
+/// computes the reveal half;
+/// the absent reveal scan is
+/// what keeps that read
+/// unreachable for an owner
+/// past the table. The
+/// Hold'em module calls this
+/// for its production reveal
+/// gating decision, so gating
+/// that half keys on the
+/// proved predicate directly
+/// rather than the bare seated
+/// half, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`live_action_live_turn_scan_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn showdown_reveal_scan_is_chosen(owner_is_seated: bool) -> bool {
+    owner_is_seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the reveal scan branch being
+// chosen to exactly the owner being seated — chosen when
+// the seated half is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_reveal_scan_is_chosen(owner_is_seated: bool)
+        -> (result: bool)
+        ensures
+            result == owner_is_seated,
+    {
+        owner_is_seated
+    }
+}
