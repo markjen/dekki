@@ -3804,7 +3804,39 @@ impl Holdem {
             );
             state.phase = Phase::Complete;
         }
-        state.outcome = Some(Outcome::FoldWin { winner, amount });
+        // The outcome-recording step is
+        // gated by the Verus-proved
+        // `fold_win_outcome_record_is_chosen`
+        // (#79): chosen exactly when
+        // it is a fold win, and never
+        // otherwise, so recording
+        // `outcome` after the
+        // phase completing keys on
+        // the proved predicate rather
+        // than the bare fold-win half,
+        // whose exact value it is.
+        // This settlement is only
+        // called from the fold-win
+        // branch in `close_streets`
+        // when a sole contender
+        // remains, so that half is
+        // necessarily true here and
+        // the recording decision is
+        // unchanged. The gate's
+        // not-chosen arm is
+        // unreachable here and records
+        // `outcome` defensively.
+        if dekki_ledger::fold_win_outcome_record_is_chosen(is_fold_win) {
+            state.outcome = Some(Outcome::FoldWin { winner, amount });
+        } else {
+            // Unreachable: this settlement is
+            // only called for a sole contender.
+            debug_assert!(
+                false,
+                "outcome-record gate fell through: is_fold_win={is_fold_win}"
+            );
+            state.outcome = Some(Outcome::FoldWin { winner, amount });
+        }
         events.push(Event::FoldWin { winner, amount });
         Ok(())
     }
