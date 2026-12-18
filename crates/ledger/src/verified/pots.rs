@@ -14031,3 +14031,55 @@ verus! {
         owner_is_seated
     }
 }
+
+/// Whether the excess
+/// contributor scan branch is
+/// chosen in the Hold'em
+/// module's
+/// `Holdem::current_pots`:
+/// exactly when an uncalled
+/// excess is present
+/// (`has_excess`), so the
+/// contributor half (the
+/// contributor-membership scan
+/// over the contributions) is
+/// computed for the virtual
+/// excess-return decision. With
+/// no excess the contributor
+/// half is never computed; the
+/// absent contributor scan is
+/// what keeps that scan
+/// unreachable when there is
+/// nothing to return. The
+/// Hold'em module calls this
+/// for its production
+/// contributor gating decision,
+/// so gating that half keys on
+/// the proved predicate
+/// directly rather than the
+/// bare excess half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`showdown_reveal_scan_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn excess_contributor_scan_is_chosen(has_excess: bool) -> bool {
+    has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the contributor scan branch
+// being chosen to exactly an excess being present —
+// chosen when the excess half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_contributor_scan_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == has_excess,
+    {
+        has_excess
+    }
+}
