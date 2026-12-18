@@ -3165,7 +3165,39 @@ impl Holdem {
                 );
                 state.current_bet = 0;
             }
-            state.last_full_raise = state.config.big_blind;
+            // The last-full-raise reset step is
+            // gated by the Verus-proved
+            // `close_streets_last_full_raise_reset_is_chosen`
+            // (#79): chosen exactly when
+            // multiple contenders remain,
+            // and never otherwise, so
+            // restoring `last_full_raise`
+            // to the big blind keys on
+            // the proved predicate rather
+            // than the bare
+            // multiple-contenders-remain
+            // half, whose exact value it
+            // is. The fold-win branch
+            // above returns when a sole
+            // contender remains, so that
+            // half is necessarily true
+            // here and the reset decision
+            // is unchanged. The gate's
+            // not-chosen arm is
+            // unreachable here and
+            // restores `last_full_raise`
+            // defensively.
+            if dekki_ledger::close_streets_last_full_raise_reset_is_chosen(!is_fold_win) {
+                state.last_full_raise = state.config.big_blind;
+            } else {
+                // Unreachable: the fold-win branch
+                // above returns for a sole contender.
+                debug_assert!(
+                    false,
+                    "last-full-raise reset gate fell through: is_fold_win={is_fold_win}"
+                );
+                state.last_full_raise = state.config.big_blind;
+            }
             state.last_acted_bet = [None; MAX_SEATS];
             state.last_aggressor = None;
             // Only a river close goes to showdown instead
