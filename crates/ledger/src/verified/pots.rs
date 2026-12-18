@@ -13493,3 +13493,59 @@ verus! {
         has_ranked_contender
     }
 }
+
+/// Whether the absent
+/// show-order-entry branch
+/// is chosen in the Hold'em
+/// module's `show_order`:
+/// exactly when the scanned
+/// seat occurs nowhere
+/// among the contenders
+/// (`contender_occurrences
+/// == 0`), so the seat is
+/// skipped while the
+/// clockwise scan advances
+/// instead of entering the
+/// show order. Only a listed
+/// contender enters the
+/// show order instead. The
+/// Hold'em module calls this
+/// for its production
+/// show-order-entry decision
+/// inside `show_order`, so
+/// skipping an unlisted seat
+/// keys on the proved
+/// predicate directly rather
+/// than the bare fallthrough
+/// after the
+/// listed-contender branch,
+/// whose exact negation this
+/// predicate carries through.
+/// It complements
+/// [`seat_is_listed_contender`],
+/// the sibling over the same
+/// occurrences half, and
+/// follows
+/// [`empty_showdown_absent_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn show_order_entry_absent_is_chosen(contender_occurrences: u64) -> bool {
+    contender_occurrences == 0
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the absent show-order-entry
+// branch being chosen to exactly the scanned seat occurring
+// nowhere among the contenders — chosen when the
+// occurrences half is zero, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn show_order_entry_absent_is_chosen(contender_occurrences: u64)
+        -> (result: bool)
+        ensures
+            result == (contender_occurrences == 0),
+    {
+        contender_occurrences == 0
+    }
+}

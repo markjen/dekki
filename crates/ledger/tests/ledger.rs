@@ -92,8 +92,8 @@ use dekki_ledger::{
     seat_is_listed_contender, seat_is_listed_eligible, seat_is_mucked, seat_is_other,
     seat_is_ranked, seat_is_shown, seat_needs_action, seat_number_from_index, seat_number_is_valid,
     seat_owes_chips, segment_merges_into_run, segment_starts_new_run_absent_is_chosen,
-    segment_starts_new_run_is_chosen, show_order_is_complete, show_order_scan_is_chosen,
-    show_seat_drop_absent_is_chosen, show_seat_drop_is_chosen,
+    segment_starts_new_run_is_chosen, show_order_entry_absent_is_chosen, show_order_is_complete,
+    show_order_scan_is_chosen, show_seat_drop_absent_is_chosen, show_seat_drop_is_chosen,
     showdown_complete_contender_reveal_is_consistent, showdown_contender_reveal_is_consistent,
     showdown_is_all_in, showdown_reveal_is_consistent,
     showdown_seated_complete_contender_reveal_is_consistent, split_pot, stack_after_excess_return,
@@ -7419,4 +7419,22 @@ fn empty_showdown_absent_is_chosen_exactly_when_some_ranked() {
     // ranked contender never does.
     assert!(empty_showdown_absent_is_chosen(true));
     assert!(!empty_showdown_absent_is_chosen(false));
+}
+
+#[test]
+fn show_order_entry_absent_is_chosen_exactly_when_unlisted() {
+    // The Verus contract (#79) pins the
+    // absent show-order-entry branch
+    // being chosen to exactly the
+    // scanned seat occurring nowhere
+    // among the contenders. These
+    // cases pin the same answer at
+    // the API the Hold'em module
+    // calls in `show_order`: an
+    // unlisted seat is skipped while
+    // the scan advances, and a listed
+    // contender never is.
+    assert!(show_order_entry_absent_is_chosen(0));
+    assert!(!show_order_entry_absent_is_chosen(1));
+    assert!(!show_order_entry_absent_is_chosen(2));
 }

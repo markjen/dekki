@@ -68,14 +68,37 @@ fn show_order(first: Seat, contenders: &[Seat], seat_count: u8) -> Vec<Seat> {
         // `seat_is_listed_contender` (#79): only a seat
         // listed among the contenders enters the show
         // order, so a folded or unranked seat is never
-        // asked to reveal.
-        if dekki_ledger::seat_is_listed_contender(crate::count_u64(
+        // asked to reveal. The absent show-order-entry
+        // branch is likewise the Verus-proved
+        // `show_order_entry_absent_is_chosen` (#79):
+        // chosen exactly when the scanned seat occurs
+        // nowhere among the contenders, and never
+        // otherwise, so skipping the seat while the
+        // scan advances keys on the proved predicate
+        // rather than the bare fallthrough after the
+        // listed-contender branch. The trailing `else`
+        // is reached only if the seat both is and is
+        // not listed, which `seat_is_listed_contender`
+        // excludes, so it is unreachable and likewise
+        // skips the seat defensively.
+        let contender_occurrences = crate::count_u64(
             contenders
                 .iter()
                 .filter(|&contender| contender == &seat)
                 .count(),
-        )) {
+        );
+        if dekki_ledger::seat_is_listed_contender(contender_occurrences) {
             order.push(seat);
+        } else if dekki_ledger::show_order_entry_absent_is_chosen(contender_occurrences) {
+            // Not a listed contender: seat skipped, scan advances below.
+        } else {
+            // Unreachable: the listed-contender branch above
+            // determines the occurrences half zero here.
+            debug_assert!(
+                false,
+                "show-order entry branch choice fell through: \
+                 contender_occurrences={contender_occurrences}"
+            );
         }
         seat = next_clockwise(seat, seat_count);
     }
