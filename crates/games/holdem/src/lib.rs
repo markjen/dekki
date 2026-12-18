@@ -3376,7 +3376,37 @@ impl Holdem {
                 );
                 state.street = next_street;
             }
-            self.deal_board(state, cards)?;
+            // The board-deal step is
+            // gated by the Verus-proved
+            // `close_streets_board_deal_is_chosen`
+            // (#79): chosen exactly when
+            // the closing street is not
+            // the river, and never
+            // otherwise, so dealing the
+            // board for the newly
+            // advanced street keys on
+            // the proved predicate
+            // rather than the bare
+            // street-is-not-river half,
+            // whose exact value it is.
+            // The river-showdown branch
+            // above returns for a river
+            // close, so that half is
+            // necessarily true here and
+            // the board-deal decision is
+            // unchanged. The gate's
+            // not-chosen arm is
+            // unreachable here and
+            // deals the board
+            // defensively.
+            if dekki_ledger::close_streets_board_deal_is_chosen(!is_river) {
+                self.deal_board(state, cards)?;
+            } else {
+                // Unreachable: the river-showdown branch
+                // above returns for a river close.
+                debug_assert!(false, "board-deal gate fell through: is_river={is_river}");
+                self.deal_board(state, cards)?;
+            }
             events.push(Event::BoardDealt {
                 street: state.street,
             });

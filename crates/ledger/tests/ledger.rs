@@ -37,7 +37,7 @@ use dekki_ledger::{
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
     check_wager_additional_chips_is_chosen, check_wager_full_raise_classification_is_chosen,
-    check_wager_success_return_is_chosen, chips_conserved,
+    check_wager_success_return_is_chosen, chips_conserved, close_streets_board_deal_is_chosen,
     close_streets_current_bet_reset_is_chosen, close_streets_last_acted_bet_reset_is_chosen,
     close_streets_last_aggressor_reset_is_chosen, close_streets_last_full_raise_reset_is_chosen,
     close_streets_river_aggressor_reset_is_chosen, close_streets_street_advance_is_chosen,
@@ -8230,4 +8230,25 @@ fn close_streets_street_advance_is_chosen_exactly_when_street_is_not_river() {
     // and a river close never does.
     assert!(close_streets_street_advance_is_chosen(true));
     assert!(!close_streets_street_advance_is_chosen(false));
+}
+
+#[test]
+fn close_streets_board_deal_is_chosen_exactly_when_street_is_not_river() {
+    // The Verus contract (#79) pins the
+    // board-deal step being chosen to
+    // exactly the closing street not
+    // being the river. These cases pin
+    // the same answer at the API the
+    // Hold'em module calls for its
+    // board-deal gating in
+    // `Holdem::close_streets`, where
+    // the river-showdown branch
+    // earlier has returned to
+    // showdown for a river close: a
+    // non-river close always deals
+    // the board for the newly
+    // advanced street, and a river
+    // close never does.
+    assert!(close_streets_board_deal_is_chosen(true));
+    assert!(!close_streets_board_deal_is_chosen(false));
 }

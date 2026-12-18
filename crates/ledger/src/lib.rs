@@ -435,7 +435,7 @@ pub use verified::pots::{
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
     check_wager_additional_chips_is_chosen, check_wager_full_raise_classification_is_chosen,
-    check_wager_success_return_is_chosen, chips_conserved,
+    check_wager_success_return_is_chosen, chips_conserved, close_streets_board_deal_is_chosen,
     close_streets_current_bet_reset_is_chosen, close_streets_last_acted_bet_reset_is_chosen,
     close_streets_last_aggressor_reset_is_chosen, close_streets_last_full_raise_reset_is_chosen,
     close_streets_river_aggressor_reset_is_chosen, close_streets_street_advance_is_chosen,
