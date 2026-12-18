@@ -2016,6 +2016,144 @@ impl BigTwoRun {
         Some(self.validated_quotient_position_counts()?[seat_index(seat)])
     }
 
+    /// Remainder of the maximum and minimum occupied
+    /// finishing-position counts per seat for the whole
+    /// run, in seat order: each entry is the remainder
+    /// of that seat's largest nonzero placement-row
+    /// entry divided by its smallest — exactly
+    /// [`Self::max_position_counts`] modulo
+    /// [`Self::min_position_counts`] — or `None` when it
+    /// has no genuine recorded hand yet. Those helpers
+    /// name how strongly a seat's most and least habitual
+    /// occupied positions are spread,
+    /// [`Self::range_position_counts`] how uneven that
+    /// spread is in absolute terms,
+    /// [`Self::sum_position_counts`] the combined weight
+    /// of the two extremes,
+    /// [`Self::product_position_counts`] their joint
+    /// weight, and [`Self::quotient_position_counts`]
+    /// how many times over the most habitual occupied
+    /// position outweighs the least, leaving a caller
+    /// rendering what is left over once that whole
+    /// multiple is taken out to compute it; this is that
+    /// remainder, so unoccupied positions do not drag it
+    /// down. A remainder of 0 means the maximum is an
+    /// exact multiple of the minimum (including a single
+    /// recorded hand, and a seat that has finished in
+    /// the same position every time), and the remainder
+    /// is always less than the minimum. The minimum is
+    /// at least 1 whenever it exists, so the division
+    /// never divides by zero. Together with
+    /// [`Self::quotient_position_counts`] it reconstructs
+    /// the maximum: quotient times minimum plus
+    /// remainder. Validation matches
+    /// [`Self::position_counts`]: only recorded results
+    /// genuine under either ending count (the ending may
+    /// be toggled between hands, #550), and a run whose
+    /// numbering disagrees with its results, or whose
+    /// recorded results disagree with the hands it folded
+    /// (see [`Self::folded_history_is_consistent`]),
+    /// reports `None` for every seat.
+    #[must_use]
+    pub fn remainder_position_counts(&self) -> [Option<u32>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for ((count, max), min) in counts
+            .iter_mut()
+            .zip(self.max_position_counts())
+            .zip(self.min_position_counts())
+        {
+            *count = match (max, min) {
+                (Some(max), Some(min)) => Some(max % min),
+                _ => None,
+            };
+        }
+        counts
+    }
+
+    /// The remainder of the maximum and minimum occupied
+    /// finishing-position counts of `seat` across the
+    /// run: exactly the `seat` entry of
+    /// [`Self::remainder_position_counts`], with the same
+    /// validation — only genuine recorded results count,
+    /// and a numbering- or folded-history-inconsistent
+    /// run reports no count for any seat. The outer
+    /// `Option` says whether `seat` exists at all and the
+    /// inner one whether it has a genuine recorded hand
+    /// yet, so a fresh run reports `Some(None)` for every
+    /// seat. Indexing `remainder_position_counts()` by
+    /// `seat.0 - 1` unchecked panics for a seat that does
+    /// not exist; like [`Self::quotient_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// remainder-position count.
+    #[must_use]
+    pub fn remainder_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.remainder_position_counts()[seat_index(seat)])
+    }
+
+    /// Remainders of the maximum and minimum occupied
+    /// finishing-position counts per seat for the whole
+    /// run, strictly validated: exactly
+    /// [`Self::remainder_position_counts`], or no counts
+    /// at all. That helper filters a recorded result not
+    /// genuine under either ending out of the scan and
+    /// reports `[None; 4]` for a run whose numbering or
+    /// folded history disowns its results, so its answer
+    /// for a disowned run is indistinguishable from a
+    /// fresh run's — a caller rendering or persisting the
+    /// counts cannot tell "no hands yet" from "this
+    /// history cannot be trusted". Like
+    /// [`Self::validated_quotient_position_counts`], this
+    /// reports no counts when the numbering disagrees
+    /// with the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some([None; 4])`, and a genuine
+    /// run's counts are exactly
+    /// [`Self::remainder_position_counts`] (every recorded
+    /// result counts, so once a hand has completed every
+    /// seat has a count).
+    #[must_use]
+    pub fn validated_remainder_position_counts(&self) -> Option<[Option<u32>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.remainder_position_counts())
+    }
+
+    /// The remainder of the maximum and minimum occupied
+    /// finishing-position counts of `seat` across the
+    /// run, strictly validated: exactly the `seat` entry
+    /// of [`Self::validated_remainder_position_counts`],
+    /// or no count at all.
+    /// [`Self::remainder_position_count_for`] filters a
+    /// recorded result not genuine under either ending
+    /// out of the scan and reports `Some(None)` for a
+    /// run whose numbering or folded history disowns its
+    /// results, so its answer for a disowned run is
+    /// indistinguishable from a fresh run's — a caller
+    /// rendering or persisting one seat's count cannot
+    /// tell "no hands yet" from "this history cannot be
+    /// trusted". Like
+    /// [`Self::validated_remainder_position_counts`], this
+    /// reports no count when the numbering disagrees with
+    /// the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some(None)` for every seat, and
+    /// a genuine run's count is exactly
+    /// [`Self::remainder_position_count_for`]. Like
+    /// [`Self::remainder_position_count_for`], a `seat`
+    /// that is not one of the four seats has no
+    /// remainder-position count.
+    #[must_use]
+    pub fn validated_remainder_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_remainder_position_counts()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -22200,6 +22338,136 @@ mod tests {
         assert_eq!(skipped.quotient_position_counts(), [None; 4]);
         assert_eq!(skipped.quotient_position_count_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_quotient_position_counts(), None);
+    }
+
+    #[test]
+    fn remainder_position_counts_report_each_seats_occupied_count_extremes_remainder() {
+        // Fresh run: no seat has a count yet, and a non-seat
+        // has none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.remainder_position_counts(), [None; 4]);
+        assert_eq!(fresh.validated_remainder_position_counts(), Some([None; 4]));
+        assert_eq!(fresh.remainder_position_count_for(Seat(1)), Some(None));
+        assert_eq!(
+            fresh.validated_remainder_position_count_for(Seat(4)),
+            Some(None)
+        );
+        assert_eq!(fresh.remainder_position_count_for(Seat(0)), None);
+        assert_eq!(fresh.remainder_position_count_for(Seat(5)), None);
+        assert_eq!(fresh.validated_remainder_position_count_for(Seat(5)), None);
+
+        // Five genuine hands, covering both endings (the
+        // `quotient_position_counts` fixture): maxima are
+        // [3, 2, 2, 3] and minima [2, 1, 1, 2], so the
+        // extremes leave remainders [1, 0, 0, 1].
+        // Unoccupied positions do not drag any remainder
+        // down.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 6,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(1), Some(0), Some(0), Some(1)];
+        assert_eq!(run.remainder_position_counts(), expected);
+        assert_eq!(run.validated_remainder_position_counts(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.remainder_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_remainder_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The remainder is exactly maximum modulo minimum
+        // for each seat, always less than the minimum, and
+        // with the quotient it reconstructs the maximum.
+        for (((remainder, quotient), max), min) in run
+            .remainder_position_counts()
+            .iter()
+            .zip(run.quotient_position_counts())
+            .zip(run.max_position_counts())
+            .zip(run.min_position_counts())
+        {
+            let (max, min) = (max.expect("max"), min.expect("min"));
+            assert_eq!(*remainder, Some(max % min));
+            assert!(remainder.expect("remainder") < min);
+            assert_eq!(
+                quotient.expect("quotient") * min + remainder.expect("remainder"),
+                max
+            );
+        }
+
+        // A single genuine hand leaves each seat's
+        // remainder at zero: its one occupied position is
+        // both the maximum and the minimum, each counted
+        // once.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.remainder_position_counts(), [Some(0); 4]);
+        assert_eq!(
+            single.validated_remainder_position_counts(),
+            Some([Some(0); 4])
+        );
+
+        // The same order dealt three times: every seat has
+        // finished in the same position every time, so the
+        // maximum equals the minimum and the remainder is
+        // zero.
+        let same = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(same.remainder_position_counts(), [Some(0); 4]);
+        assert_eq!(
+            same.validated_remainder_position_counts(),
+            Some([Some(0); 4])
+        );
+
+        // A recorded result genuine under neither ending
+        // counts for nobody (as in
+        // `quotient_position_counts`), and the validated
+        // form refuses the run outright.
+        let mut mixed = same.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.remainder_position_counts(), [Some(0); 4]);
+        assert_eq!(mixed.validated_remainder_position_counts(), None);
+        assert_eq!(mixed.validated_remainder_position_count_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns
+        // them all.
+        let mut skipped = same.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.remainder_position_counts(), [None; 4]);
+        assert_eq!(skipped.remainder_position_count_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_remainder_position_counts(), None);
     }
 
     #[test]
