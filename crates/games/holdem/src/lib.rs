@@ -2472,16 +2472,32 @@ impl Holdem {
         } else {
             unreachable!("street-bet credit gate repeats the successful stack debit above")
         }
-        // The contribution credit is the Verus-proved
+        // The contribution credit step is gated by the
+        // Verus-proved
+        // `move_to_pot_contribution_credit_is_chosen`
+        // (#79): chosen exactly when the stack debit
+        // succeeded, and never otherwise, so crediting
+        // the contribution keys on the proved predicate
+        // rather than the bare stack-debited half, whose
+        // exact value it is. The debit above returns
+        // early on refusal, so that half is necessarily
+        // true when reached and the credit decision is
+        // unchanged; the gate's not-chosen arm is
+        // unreachable here. The contribution credit
+        // itself is the Verus-proved
         // `contribution_after_moving_to_pot` (#79): exact when
         // the sum fits (engine states keep it within the
         // chips issued at the deal), refused for a restored
         // state whose contribution plus the amount moved
         // overflows, so the credit neither wraps nor invents
         // chips for the pot decomposition.
-        state.contribution[i] =
-            dekki_ledger::contribution_after_moving_to_pot(state.contribution[i], amount)
-                .ok_or(Error::Overflow)?;
+        if dekki_ledger::move_to_pot_contribution_credit_is_chosen(stack_debited) {
+            state.contribution[i] =
+                dekki_ledger::contribution_after_moving_to_pot(state.contribution[i], amount)
+                    .ok_or(Error::Overflow)?;
+        } else {
+            unreachable!("contribution credit gate repeats the successful stack debit above")
+        }
         Ok(())
     }
 
