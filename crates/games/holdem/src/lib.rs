@@ -2443,18 +2443,35 @@ impl Holdem {
         // wagers never move more), refused for a restored
         // state asking to escrow more than the seat holds,
         // so the debit neither wraps nor invents chips.
-        state.stacks[i] = dekki_ledger::stack_after_moving_to_pot(state.stacks[i], amount)
-            .ok_or(Error::Overflow)?;
-        // The street-bet credit is the Verus-proved
+        let stack_after = dekki_ledger::stack_after_moving_to_pot(state.stacks[i], amount);
+        let stack_debited = stack_after.is_some();
+        state.stacks[i] = stack_after.ok_or(Error::Overflow)?;
+        // The street-bet credit step is gated by the
+        // Verus-proved
+        // `move_to_pot_street_bet_credit_is_chosen`
+        // (#79): chosen exactly when the stack debit
+        // succeeded, and never otherwise, so crediting
+        // the street bet keys on the proved predicate
+        // rather than the bare stack-debited half, whose
+        // exact value it is. The debit above returns
+        // early on refusal, so that half is necessarily
+        // true when reached and the credit decision is
+        // unchanged; the gate's not-chosen arm is
+        // unreachable here. The street-bet credit itself
+        // is the Verus-proved
         // `street_bet_after_moving_to_pot` (#79): exact when
         // the sum fits (engine states keep it within the
         // chips issued at the deal), refused for a restored
         // state whose street bet plus the amount moved
         // overflows, so the credit neither wraps nor invents
         // chips.
-        state.street_bet[i] =
-            dekki_ledger::street_bet_after_moving_to_pot(state.street_bet[i], amount)
-                .ok_or(Error::Overflow)?;
+        if dekki_ledger::move_to_pot_street_bet_credit_is_chosen(stack_debited) {
+            state.street_bet[i] =
+                dekki_ledger::street_bet_after_moving_to_pot(state.street_bet[i], amount)
+                    .ok_or(Error::Overflow)?;
+        } else {
+            unreachable!("street-bet credit gate repeats the successful stack debit above")
+        }
         // The contribution credit is the Verus-proved
         // `contribution_after_moving_to_pot` (#79): exact when
         // the sum fits (engine states keep it within the
