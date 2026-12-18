@@ -3444,7 +3444,22 @@ impl GameModule for Holdem {
         // combination reaches it; it is kept as
         // the proved, named decision, and the
         // trailing `else` is unreachable and
-        // likewise proceeds defensively.
+        // likewise proceeds defensively. The
+        // live-turn half still
+        // short-circuits on the admissible
+        // half, so it runs only for a
+        // seated turn holder in an
+        // incomplete hand. That gating is
+        // itself the Verus-proved
+        // `live_action_live_turn_scan_is_chosen`
+        // (#79): chosen exactly when the
+        // action is admissible, and never
+        // otherwise, so the live-turn half
+        // below is computed only for an
+        // admissible action, keying on the
+        // proved predicate rather than the
+        // bare admissible half, whose exact
+        // value it is.
         let hand_complete = dekki_ledger::hand_is_complete(state.phase == Phase::Complete);
         let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
         let holds_turn = dekki_ledger::seat_holds_turn(
@@ -3453,7 +3468,8 @@ impl GameModule for Holdem {
         );
         let action_admissible =
             dekki_ledger::action_is_admissible(hand_complete, seated, holds_turn);
-        let live_turn = action_admissible && state.is_live_turn(seat);
+        let live_turn = dekki_ledger::live_action_live_turn_scan_is_chosen(action_admissible)
+            && state.is_live_turn(seat);
         let live_action_admissible =
             dekki_ledger::live_action_is_admissible(action_admissible, live_turn);
         if dekki_ledger::live_action_refusal_is_chosen(live_action_admissible) {
