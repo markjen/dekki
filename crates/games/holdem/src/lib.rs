@@ -2737,12 +2737,27 @@ impl Holdem {
         // `lastFullRaise` to its size over the current bet, a
         // short all-in leaves it unchanged. Read before
         // `current_bet` moves to `target` below.
-        state.last_full_raise = dekki_ledger::next_last_full_raise(
-            full_raise,
-            target,
-            state.current_bet,
-            state.last_full_raise,
-        );
+        // The last-full-raise resize step is gated by
+        // the Verus-proved
+        // `apply_wager_last_full_raise_resize_is_chosen`
+        // (#79): chosen exactly when the wager is a
+        // full raise, and never otherwise, so resizing
+        // `last_full_raise` keys on the proved
+        // predicate rather than the bare full-raise
+        // flag, whose exact value it is. A short
+        // all-in leaves `last_full_raise` unchanged —
+        // exactly what `next_last_full_raise` returns
+        // for that arm — so skipping the assignment
+        // there keeps the recorded raise size
+        // identical.
+        if dekki_ledger::apply_wager_last_full_raise_resize_is_chosen(full_raise) {
+            state.last_full_raise = dekki_ledger::next_last_full_raise(
+                full_raise,
+                target,
+                state.current_bet,
+                state.last_full_raise,
+            );
+        }
         state.current_bet = target;
         state.street_bet[i] = target;
         state.last_acted_bet[i] = Some(target);

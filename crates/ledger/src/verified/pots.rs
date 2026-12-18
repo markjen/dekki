@@ -15081,3 +15081,61 @@ verus! {
         is_admissible
     }
 }
+
+/// Whether the
+/// last-full-raise resize
+/// step is chosen in the
+/// Hold'em module's
+/// `Holdem::apply_wager`:
+/// exactly when the wager
+/// is a full raise
+/// (`full_raise`), so
+/// `last_full_raise` is
+/// resized to the wager's
+/// size over the current
+/// bet. When the wager is
+/// a short all-in the
+/// resize is never chosen
+/// and `last_full_raise`
+/// keeps its previous
+/// value, exactly what
+/// [`next_last_full_raise`]
+/// returns for that arm.
+/// The Hold'em module
+/// calls this for its
+/// production
+/// last-full-raise resize
+/// gating decision, so
+/// gating that resize keys
+/// on the proved predicate
+/// directly rather than
+/// the bare full-raise
+/// flag, whose exact value
+/// this predicate carries
+/// through. It follows
+/// [`check_wager_full_raise_classification_is_chosen`],
+/// its sibling among the
+/// holdem gates, and sits
+/// beside it in the
+/// apply-wager step it
+/// gates entry into.
+#[cfg(not(dekki_verus))]
+pub const fn apply_wager_last_full_raise_resize_is_chosen(full_raise: bool) -> bool {
+    full_raise
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the last-full-raise resize
+// step being chosen to exactly the wager being a full
+// raise — chosen when the full-raise half is true, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_wager_last_full_raise_resize_is_chosen(full_raise: bool)
+        -> (result: bool)
+        ensures
+            result == full_raise,
+    {
+        full_raise
+    }
+}
