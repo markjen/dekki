@@ -2058,7 +2058,17 @@ impl Holdem {
         // and never otherwise. The contributor half
         // still short-circuits on the excess half, so
         // its scan is computed only when an excess
-        // exists. The virtual excess-return branch
+        // exists. That gating is itself the
+        // Verus-proved
+        // `excess_contributor_scan_is_chosen`
+        // (#79): chosen exactly when an excess
+        // is present, and never otherwise, so
+        // the contributor half below is
+        // computed only when an excess exists,
+        // keying on the proved predicate rather
+        // than the bare excess half, whose
+        // exact value it is. The virtual
+        // excess-return branch
         // itself is likewise the Verus-proved
         // `excess_virtual_return_is_chosen` (#79):
         // chosen exactly when the return is
@@ -2082,7 +2092,7 @@ impl Holdem {
         // contributions unchanged defensively.
         let uncalled = state.uncalled_excess();
         let has_excess = uncalled.is_some();
-        let is_contributor = has_excess
+        let is_contributor = dekki_ledger::excess_contributor_scan_is_chosen(has_excess)
             && uncalled.is_some_and(|(seat, _)| {
                 dekki_ledger::seat_is_contributor(count_u64(
                     contributions
