@@ -599,6 +599,113 @@ impl BigTwoRun {
         Some(self.validated_best_positions()?[seat_index(seat)])
     }
 
+    /// Worst (largest) finishing position per seat for the whole
+    /// run, in seat order: each entry is the nearest the back
+    /// that seat has finished in a genuine recorded hand, or
+    /// `None` when it has no genuine recorded hand yet.
+    /// [`Self::best_positions`] says how near the front each
+    /// seat has reached and [`Self::position_counts`] leaves a
+    /// caller rendering a seat's lowest result to scan its
+    /// placement row for the last nonzero count; this is that
+    /// trough — a seat whose worst is 4 has finished last at
+    /// least once, while a seat whose worst is still 1 has won
+    /// every genuine recorded hand. Validation matches
+    /// [`Self::position_counts`]: only recorded results genuine
+    /// under either ending count (the ending may be toggled
+    /// between hands, #550), and a run whose numbering
+    /// disagrees with its results, or whose recorded results
+    /// disagree with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]), reports `None`
+    /// for every seat.
+    #[must_use]
+    pub fn worst_positions(&self) -> [Option<u8>; SEATS as usize] {
+        let mut worst = [None; SEATS as usize];
+        for (seat, row) in self.position_counts().iter().enumerate() {
+            for (position, count) in row.iter().enumerate().rev() {
+                if *count > 0 {
+                    worst[seat] = u8::try_from(position + 1).ok();
+                    break;
+                }
+            }
+        }
+        worst
+    }
+
+    /// The worst finishing position of `seat` across the run:
+    /// exactly the `seat` entry of [`Self::worst_positions`],
+    /// with the same validation — only genuine recorded
+    /// results count, and a numbering- or
+    /// folded-history-inconsistent run reports no worst for
+    /// any seat. The outer `Option` says whether `seat`
+    /// exists at all and the inner one whether it has a
+    /// genuine recorded hand yet, so a fresh run reports
+    /// `Some(None)` for every seat. Indexing
+    /// `worst_positions()` by `seat.0 - 1` unchecked panics
+    /// for a seat that does not exist; like
+    /// [`Self::best_position_for`], a `seat` that is not
+    /// one of the four seats has no worst position.
+    #[must_use]
+    pub fn worst_position_for(&self, seat: Seat) -> Option<Option<u8>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.worst_positions()[seat_index(seat)])
+    }
+
+    /// Worst finishing position per seat for the whole run,
+    /// strictly validated: exactly [`Self::worst_positions`],
+    /// or no worst positions at all. That helper filters a
+    /// recorded result not genuine under either ending out
+    /// of the scan and reports `[None; 4]` for a run whose
+    /// numbering or folded history disowns its results, so
+    /// its answer for a disowned run is indistinguishable
+    /// from a fresh run's — a caller rendering or persisting
+    /// the troughs cannot tell "no hands yet" from "this
+    /// history cannot be trusted". Like
+    /// [`Self::validated_best_positions`], this reports no
+    /// worst positions when the numbering disagrees with the
+    /// results, when any recorded result is not genuine
+    /// under either ending, or when the recorded results
+    /// disagree with the hands this run folded; a fresh run
+    /// reports `Some([None; 4])`, and a genuine run's worst
+    /// positions are exactly [`Self::worst_positions`]
+    /// (every recorded result counts, so once a hand has
+    /// completed every seat has a worst).
+    #[must_use]
+    pub fn validated_worst_positions(&self) -> Option<[Option<u8>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.worst_positions())
+    }
+
+    /// The worst finishing position of `seat` across the run,
+    /// strictly validated: exactly the `seat` entry of
+    /// [`Self::validated_worst_positions`], or no worst
+    /// position at all. [`Self::worst_position_for`] filters
+    /// a recorded result not genuine under either ending
+    /// out of the scan and reports `Some(None)` for a run
+    /// whose numbering or folded history disowns its
+    /// results, so its answer for a disowned run is
+    /// indistinguishable from a fresh run's — a caller
+    /// rendering or persisting one seat's trough cannot tell
+    /// "no hands yet" from "this history cannot be
+    /// trusted". Like [`Self::validated_worst_positions`],
+    /// this reports no worst position when the numbering
+    /// disagrees with the results, when any recorded result
+    /// is not genuine under either ending, or when the
+    /// recorded results disagree with the hands this run
+    /// folded; a fresh run reports `Some(None)` for every
+    /// seat, and a genuine run's worst is exactly
+    /// [`Self::worst_position_for`]. Like
+    /// [`Self::worst_position_for`], a `seat` that is not
+    /// one of the four seats has no worst position.
+    #[must_use]
+    pub fn validated_worst_position_for(&self, seat: Seat) -> Option<Option<u8>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_worst_positions()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -19379,6 +19486,100 @@ mod tests {
         assert_eq!(skipped.best_positions(), [None; 4]);
         assert_eq!(skipped.best_position_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_best_positions(), None);
+    }
+
+    #[test]
+    fn worst_positions_report_each_seats_nearest_the_back_finish() {
+        // Fresh run: no seat has a worst yet, and a non-seat has
+        // none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.worst_positions(), [None; 4]);
+        assert_eq!(fresh.validated_worst_positions(), Some([None; 4]));
+        assert_eq!(fresh.worst_position_for(Seat(1)), Some(None));
+        assert_eq!(fresh.validated_worst_position_for(Seat(4)), Some(None));
+        assert_eq!(fresh.worst_position_for(Seat(0)), None);
+        assert_eq!(fresh.worst_position_for(Seat(5)), None);
+        assert_eq!(fresh.validated_worst_position_for(Seat(5)), None);
+
+        // Three genuine hands, covering both endings: standard
+        // [3, 1, 4, 2], stop-on-first-out [2, 4, 1, 3], then
+        // standard [1, 3, 2, 4].
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([3, 1, 4, 2], [0, 4, 0, 0]),
+                genuine([2, 4, 1, 3], [4, 0, 5, 3]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        // Seat 1's nearest the back is its 3rd place in the
+        // second hand; seats 2-4 have each finished last once.
+        let expected = [Some(3), Some(4), Some(4), Some(4)];
+        assert_eq!(run.worst_positions(), expected);
+        assert_eq!(run.validated_worst_positions(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.worst_position_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_worst_position_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The worst is the last nonzero entry of each placement
+        // row, and worst 4 exactly marks a seat with a last-place
+        // finish in its tally.
+        for (seat, row) in run.position_counts().iter().enumerate() {
+            let last = row
+                .iter()
+                .rposition(|count| *count > 0)
+                .map(|position| u8::try_from(position + 1).expect("position fits"));
+            assert_eq!(last, expected[seat]);
+            assert_eq!(expected[seat] == Some(4), row[3] > 0);
+        }
+
+        // A single genuine hand: each seat's worst is its position
+        // in that hand, first place included.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(
+            single.worst_positions(),
+            [Some(2), Some(4), Some(1), Some(3)]
+        );
+        assert_eq!(
+            single.validated_worst_positions(),
+            Some([Some(2), Some(4), Some(1), Some(3)])
+        );
+
+        // A recorded result genuine under neither ending counts for
+        // nobody (as in `position_counts`), and the validated form
+        // refuses the run outright.
+        let mut mixed = run.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.worst_positions(), expected);
+        assert_eq!(mixed.validated_worst_positions(), None);
+        assert_eq!(mixed.validated_worst_position_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns them all.
+        let mut skipped = run.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.worst_positions(), [None; 4]);
+        assert_eq!(skipped.worst_position_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_worst_positions(), None);
     }
 
     #[test]
