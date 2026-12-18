@@ -1260,6 +1260,124 @@ impl BigTwoRun {
         Some(self.validated_unique_position_counts()?[seat_index(seat)])
     }
 
+    /// Maximum single finishing-position count per seat for
+    /// the whole run, in seat order: each entry is the
+    /// largest number of genuine recorded hands in which
+    /// that seat occupied any one finishing position, or
+    /// `None` when it has no genuine recorded hand yet.
+    /// [`Self::distinct_position_counts`] names how many
+    /// positions a seat has occupied and
+    /// [`Self::repeated_position_counts`] how many of those
+    /// have repeated, leaving a caller rendering how
+    /// strongly a seat's most habitual position dominates
+    /// to take the largest entry in its placement row;
+    /// this is that largest entry — a count of 1 means no
+    /// position has repeated yet (a single hand included),
+    /// while a count equal to the number of genuine
+    /// recorded hands means the seat has finished in the
+    /// same position every time. The count never exceeds
+    /// the number of genuine recorded hands. Validation
+    /// matches [`Self::position_counts`]: only recorded
+    /// results genuine under either ending count (the
+    /// ending may be toggled between hands, #550), and a
+    /// run whose numbering disagrees with its results, or
+    /// whose recorded results disagree with the hands it
+    /// folded (see [`Self::folded_history_is_consistent`]),
+    /// reports `None` for every seat.
+    #[must_use]
+    pub fn max_position_counts(&self) -> [Option<u32>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for ((count, row), distinct) in counts
+            .iter_mut()
+            .zip(self.position_counts())
+            .zip(self.distinct_position_counts())
+        {
+            *count = distinct.and_then(|_| row.iter().max().copied());
+        }
+        counts
+    }
+
+    /// The maximum single finishing-position count of
+    /// `seat` across the run: exactly the `seat` entry of
+    /// [`Self::max_position_counts`], with the same
+    /// validation — only genuine recorded results count,
+    /// and a numbering- or folded-history-inconsistent
+    /// run reports no count for any seat. The outer
+    /// `Option` says whether `seat` exists at all and the
+    /// inner one whether it has a genuine recorded hand
+    /// yet, so a fresh run reports `Some(None)` for every
+    /// seat. Indexing `max_position_counts()` by
+    /// `seat.0 - 1` unchecked panics for a seat that does
+    /// not exist; like [`Self::unique_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// maximum-position count.
+    #[must_use]
+    pub fn max_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.max_position_counts()[seat_index(seat)])
+    }
+
+    /// Maximum single finishing-position counts per seat
+    /// for the whole run, strictly validated: exactly
+    /// [`Self::max_position_counts`], or no counts at all.
+    /// That helper filters a recorded result not genuine
+    /// under either ending out of the scan and reports
+    /// `[None; 4]` for a run whose numbering or folded
+    /// history disowns its results, so its answer for a
+    /// disowned run is indistinguishable from a fresh
+    /// run's — a caller rendering or persisting the counts
+    /// cannot tell "no hands yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_unique_position_counts`], this
+    /// reports no counts when the numbering disagrees
+    /// with the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some([None; 4])`, and a genuine
+    /// run's counts are exactly
+    /// [`Self::max_position_counts`] (every recorded
+    /// result counts, so once a hand has completed every
+    /// seat has a count).
+    #[must_use]
+    pub fn validated_max_position_counts(&self) -> Option<[Option<u32>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.max_position_counts())
+    }
+
+    /// The maximum single finishing-position count of
+    /// `seat` across the run, strictly validated: exactly
+    /// the `seat` entry of
+    /// [`Self::validated_max_position_counts`], or no
+    /// count at all. [`Self::max_position_count_for`]
+    /// filters a recorded result not genuine under either
+    /// ending out of the scan and reports `Some(None)`
+    /// for a run whose numbering or folded history
+    /// disowns its results, so its answer for a disowned
+    /// run is indistinguishable from a fresh run's — a
+    /// caller rendering or persisting one seat's count
+    /// cannot tell "no hands yet" from "this history
+    /// cannot be trusted". Like
+    /// [`Self::validated_max_position_counts`], this
+    /// reports no count when the numbering disagrees with
+    /// the results, when any recorded result is not
+    /// genuine under either ending, or when the recorded
+    /// results disagree with the hands this run folded; a
+    /// fresh run reports `Some(None)` for every seat, and
+    /// a genuine run's count is exactly
+    /// [`Self::max_position_count_for`]. Like
+    /// [`Self::max_position_count_for`], a `seat` that is
+    /// not one of the four seats has no maximum-position
+    /// count.
+    #[must_use]
+    pub fn validated_max_position_count_for(&self, seat: Seat) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(self.validated_max_position_counts()?[seat_index(seat)])
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -20761,6 +20879,110 @@ mod tests {
         assert_eq!(skipped.unique_position_counts(), [None; 4]);
         assert_eq!(skipped.unique_position_count_for(Seat(3)), Some(None));
         assert_eq!(skipped.validated_unique_position_counts(), None);
+    }
+
+    #[test]
+    fn max_position_counts_report_each_seats_most_habitual_position_count() {
+        // Fresh run: no seat has a count yet, and a non-seat
+        // has none at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(fresh.max_position_counts(), [None; 4]);
+        assert_eq!(fresh.validated_max_position_counts(), Some([None; 4]));
+        assert_eq!(fresh.max_position_count_for(Seat(1)), Some(None));
+        assert_eq!(fresh.validated_max_position_count_for(Seat(4)), Some(None));
+        assert_eq!(fresh.max_position_count_for(Seat(0)), None);
+        assert_eq!(fresh.max_position_count_for(Seat(5)), None);
+        assert_eq!(fresh.validated_max_position_count_for(Seat(5)), None);
+
+        // Four genuine hands, covering both endings: seat 1
+        // finishes first three times and second once, seat 2
+        // is third twice, seat 3 last twice, and seat 4
+        // last twice.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+                genuine([1, 4, 2, 3], [0, 0, 5, 0]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+            ],
+            hand_number: 5,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(3), Some(2), Some(2), Some(2)];
+        assert_eq!(run.max_position_counts(), expected);
+        assert_eq!(run.validated_max_position_counts(), Some(expected));
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.max_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_max_position_count_for(Seat(seat)),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+        // The maximum is the largest entry of each
+        // placement row and never exceeds the hand count.
+        for (row, max) in run.position_counts().iter().zip(run.max_position_counts()) {
+            assert_eq!(max, row.iter().max().copied());
+            assert!(max.expect("max") <= 4);
+        }
+
+        // A single genuine hand leaves each seat's maximum
+        // at one.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(single.max_position_counts(), [Some(1); 4]);
+        assert_eq!(single.validated_max_position_counts(), Some([Some(1); 4]));
+
+        // The same order dealt three times: every seat has
+        // finished in the same position every time, so the
+        // maximum equals the hand count.
+        let same = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(same.max_position_counts(), [Some(3); 4]);
+        assert_eq!(same.validated_max_position_counts(), Some([Some(3); 4]));
+        assert_eq!(same.distinct_position_counts(), [Some(1); 4]);
+
+        // A recorded result genuine under neither ending
+        // counts for nobody (as in
+        // `unique_position_counts`), and the validated form
+        // refuses the run outright.
+        let mut mixed = same.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(mixed.max_position_counts(), [Some(3); 4]);
+        assert_eq!(mixed.validated_max_position_counts(), None);
+        assert_eq!(mixed.validated_max_position_count_for(Seat(1)), None);
+
+        // Numbering that disagrees with the results disowns
+        // them all.
+        let mut skipped = same.clone();
+        skipped.hand_number = 6;
+        assert_eq!(skipped.max_position_counts(), [None; 4]);
+        assert_eq!(skipped.max_position_count_for(Seat(3)), Some(None));
+        assert_eq!(skipped.validated_max_position_counts(), None);
     }
 
     #[test]
