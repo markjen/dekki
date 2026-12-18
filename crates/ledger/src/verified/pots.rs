@@ -14296,3 +14296,53 @@ verus! {
         has_excess
     }
 }
+
+/// Whether the contribution
+/// update branch is chosen in
+/// the Hold'em module's
+/// `Holdem::current_pots`:
+/// exactly when an uncalled
+/// excess is present
+/// (`has_excess`), so updating
+/// the located contribution
+/// entry with the virtual
+/// excess return is computed
+/// for the virtual return.
+/// With no excess the update
+/// is never computed; the
+/// absent update is what
+/// keeps that update
+/// unreachable when no excess
+/// exists. The Hold'em module
+/// calls this for its
+/// production update gating
+/// decision, so gating that
+/// update keys on the proved
+/// predicate directly rather
+/// than the bare
+/// excess-presence half, whose
+/// exact value this predicate
+/// carries through. It follows
+/// [`excess_entry_binding_is_chosen`],
+/// its sibling among the
+/// absent-branch gates.
+#[cfg(not(dekki_verus))]
+pub const fn excess_contribution_update_is_chosen(has_excess: bool) -> bool {
+    has_excess
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the contribution-update branch
+// being chosen to exactly an excess being present —
+// chosen when the excess half is true, and never
+// otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn excess_contribution_update_is_chosen(has_excess: bool)
+        -> (result: bool)
+        ensures
+            result == has_excess,
+    {
+        has_excess
+    }
+}
