@@ -12,6 +12,13 @@
 //! so a table of computers alone never starts. The service drives a
 //! computer seat's turns; this module only records which seats are
 //! computers.
+//!
+//! A hand names each seat's occupant by [`MemberId`]
+//! ([`Seating::hand_occupants`]). A computer seat has no member, so it
+//! takes the reserved id [`computer_member`] for its seat number, from
+//! the top 256 ids. Members get ids counted up from zero, so a member
+//! never holds a reserved id. Hold'em is played for chips, and a
+//! computer seat holds none, so Hold'em refuses computer seats.
 
 use std::collections::BTreeSet;
 
@@ -58,6 +65,30 @@ pub enum SeatingError {
     /// A hand needs at least one seated member, not computers alone.
     #[error("a hand needs at least one seated member")]
     NoHumanSeated,
+    /// The game is played for chips, so it takes no computer seats.
+    #[error("this game does not take computer players")]
+    ComputerNotSupported,
+}
+
+/// The first of the 256 member ids reserved for computer seats.
+const COMPUTER_MEMBER_BASE: u64 = u64::MAX - 255;
+
+/// The reserved member id that names the computer player in one-based
+/// seat `seat` of a hand. It is never a table member.
+#[must_use]
+pub const fn computer_member(seat: u8) -> MemberId {
+    MemberId(COMPUTER_MEMBER_BASE + seat as u64)
+}
+
+/// The one-based seat number `member` names if it is a reserved
+/// computer id from [`computer_member`], or `None` for a real member.
+#[must_use]
+pub const fn computer_seat(member: MemberId) -> Option<u8> {
+    if member.0 >= COMPUTER_MEMBER_BASE {
+        Some((member.0 - COMPUTER_MEMBER_BASE) as u8)
+    } else {
+        None
+    }
 }
 
 /// Whether `game` can use `count` seats: the one rule behind
@@ -163,10 +194,31 @@ impl Seating {
         self.computers.iter().copied()
     }
 
+    /// The occupants a hand deals to, in seat order: each seated
+    /// member, and [`computer_member`] for each computer seat. Open
+    /// seats are skipped, so the hand's seats are numbered from one with
+    /// no gaps.
+    #[must_use]
+    pub fn hand_occupants(&self) -> Vec<MemberId> {
+        self.seats
+            .iter()
+            .enumerate()
+            .filter_map(|(index, seat)| {
+                seat.or_else(|| {
+                    u8::try_from(index + 1)
+                        .ok()
+                        .filter(|number| self.computers.contains(number))
+                        .map(computer_member)
+                })
+            })
+            .collect()
+    }
+
     /// `AddComputer`: fill the empty seat `seat` with a computer player,
     /// between hands only.
     /// # Errors
-    /// Refuses stale leaders, non-idle phases, and invalid or occupied seats.
+    /// Refuses stale leaders, non-idle phases, a game played for chips
+    /// (Hold'em), and invalid or occupied seats.
     pub fn add_computer(
         &mut self,
         table: &TableLifecycle,
@@ -175,6 +227,9 @@ impl Seating {
     ) -> Result<(), SeatingError> {
         self.require_run_idle(table)?;
         authorize(table, actor, Capability::MoveSeat)?;
+        if self.game == Game::Holdem {
+            return Err(SeatingError::ComputerNotSupported);
+        }
         let index = self.seat_index(seat)?;
         if !self.is_open(index) {
             return Err(SeatingError::SeatOccupied);

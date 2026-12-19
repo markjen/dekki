@@ -219,7 +219,8 @@ impl SwitchError {
                 | SeatingError::RailWaiting
                 | SeatingError::NotEnoughSeated
                 | SeatingError::NotComputer
-                | SeatingError::NoHumanSeated => StatusClass::FailedPrecondition,
+                | SeatingError::NoHumanSeated
+                | SeatingError::ComputerNotSupported => StatusClass::FailedPrecondition,
             },
         }
     }
