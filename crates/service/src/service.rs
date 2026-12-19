@@ -2028,6 +2028,17 @@ fn join_digest(invite_epoch: u32, display_name: &str) -> PayloadDigest {
     PayloadDigest(hasher.finalize().into())
 }
 
+/// A computer-seat command's seat number: 1-based and small enough to
+/// name a seat. The seat map refuses a number past the game's seats.
+fn computer_seat_number(seat_number: u32) -> Result<u8, ServiceError> {
+    u8::try_from(seat_number)
+        .ok()
+        .filter(|seat| *seat >= 1)
+        .ok_or_else(|| {
+            ServiceError::InvalidArgument("seat_number must be a seat number (1-based)".to_owned())
+        })
+}
+
 /// Map a wire command onto the machine command, or `UNIMPLEMENTED` for the
 /// slices still to land.
 ///
@@ -2145,6 +2156,16 @@ fn command_for(
         // (#581), with the same refusals as `SetEuchreConfig`.
         Some(Wire::SetTurnTimer(request)) => Ok(TableCommand::SetTurnTimer {
             seconds: request.seconds,
+        }),
+        // Computer seats (#1563, #1564): the seat map enforces the
+        // acting-leader, between-hands, game and occupancy rules;
+        // here only the seat number's shape is checked, as for
+        // `move_deal`.
+        Some(Wire::AddComputerSeat(change)) => Ok(TableCommand::AddComputerSeat {
+            seat: computer_seat_number(change.seat_number)?,
+        }),
+        Some(Wire::RemoveComputerSeat(change)) => Ok(TableCommand::RemoveComputerSeat {
+            seat: computer_seat_number(change.seat_number)?,
         }),
         None => Err(ServiceError::InvalidArgument("missing command".to_owned())),
     }
@@ -2560,6 +2581,49 @@ mod tests {
             command_for(&off, None, None).expect("set_turn_timer off maps"),
             TableCommand::SetTurnTimer { seconds: None }
         );
+    }
+
+    #[test]
+    fn computer_seat_wire_commands_map_to_machine_commands() {
+        // #1563: add/remove carry the 1-based seat number through;
+        // zero and numbers too large to name a seat are refused here,
+        // the seat map refuses numbers past the game's seats.
+        let request = ApplyCommandRequest {
+            session_id: "session".to_owned(),
+            request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            expected_state_version: 3,
+            authority_epoch: 0,
+            expected_turn_token: 0,
+            command: Some(apply_command_request::Command::AddComputerSeat(
+                dekki_proto::v1::ComputerSeatChange { seat_number: 2 },
+            )),
+        };
+        assert_eq!(
+            command_for(&request, None, None).expect("add_computer_seat maps"),
+            TableCommand::AddComputerSeat { seat: 2 }
+        );
+        let remove = ApplyCommandRequest {
+            command: Some(apply_command_request::Command::RemoveComputerSeat(
+                dekki_proto::v1::ComputerSeatChange { seat_number: 2 },
+            )),
+            ..request.clone()
+        };
+        assert_eq!(
+            command_for(&remove, None, None).expect("remove_computer_seat maps"),
+            TableCommand::RemoveComputerSeat { seat: 2 }
+        );
+        for seat_number in [0, 256] {
+            let bad = ApplyCommandRequest {
+                command: Some(apply_command_request::Command::AddComputerSeat(
+                    dekki_proto::v1::ComputerSeatChange { seat_number },
+                )),
+                ..request.clone()
+            };
+            assert!(matches!(
+                command_for(&bad, None, None),
+                Err(ServiceError::InvalidArgument(_))
+            ));
+        }
     }
 
     #[test]

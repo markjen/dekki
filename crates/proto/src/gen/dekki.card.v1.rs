@@ -2525,7 +2525,7 @@ pub struct ApplyCommandRequest {
     pub expected_turn_token: u64,
     /// The one command to apply. Leader-only and owner-only variants are
     /// refused for other callers; see docs/api/permissions.md.
-    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24")]
+    #[prost(oneof="apply_command_request::Command", tags="5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26")]
     pub command: ::core::option::Option<apply_command_request::Command>,
 }
 /// Nested message and enum types in `ApplyCommandRequest`.
@@ -2616,12 +2616,39 @@ pub mod apply_command_request {
         /// dealt under, and a change takes effect at the next deal.
         #[prost(message, tag="24")]
         SetTurnTimer(super::SetTurnTimer),
+        /// Fill an empty seat with a computer player (#1563, #1564,
+        /// spec/ComputerSeats.tla `AddComputer`). Acting leader only,
+        /// between hands only; refused for a game played for chips
+        /// (Hold'em) and for an occupied or out-of-range seat. The seat
+        /// then appears in `SessionView.computer_seats`.
+        #[prost(message, tag="25")]
+        AddComputerSeat(super::ComputerSeatChange),
+        /// Empty a seat held by a computer player (#1563, #1564,
+        /// spec/ComputerSeats.tla `RemoveComputer`). Acting leader only,
+        /// between hands only; refused when the seat holds no computer
+        /// player.
+        #[prost(message, tag="26")]
+        RemoveComputerSeat(super::ComputerSeatChange),
     }
 }
 impl ::prost::Name for ApplyCommandRequest {
 const NAME: &'static str = "ApplyCommandRequest";
 const PACKAGE: &'static str = "dekki.card.v1";
 fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ApplyCommandRequest".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ApplyCommandRequest".into() }}
+/// Add or remove a computer player in one seat (#1563, #1564). Acting
+/// leader only, between hands only.
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ComputerSeatChange {
+    /// The seat number (1-based, in seat order) to fill with a computer
+    /// player, or to empty of one.
+    #[prost(uint32, tag="1")]
+    pub seat_number: u32,
+}
+impl ::prost::Name for ComputerSeatChange {
+const NAME: &'static str = "ComputerSeatChange";
+const PACKAGE: &'static str = "dekki.card.v1";
+fn full_name() -> ::prost::alloc::string::String { "dekki.card.v1.ComputerSeatChange".into() }fn type_url() -> ::prost::alloc::string::String { "/dekki.card.v1.ComputerSeatChange".into() }}
 /// Set the host turn-timer table setting (#581). Owner or leader,
 /// between hands only. Off by default.
 #[allow(clippy::derive_partial_eq_without_eq)]

@@ -98,7 +98,26 @@ message ApplyCommandRequest {
     // between hands only: the hand in progress keeps the timer it was
     // dealt under, and a change takes effect at the next deal.
     SetTurnTimer set_turn_timer = 24;
+    // Fill an empty seat with a computer player (#1563, #1564,
+    // spec/ComputerSeats.tla `AddComputer`). Acting leader only,
+    // between hands only; refused for a game played for chips
+    // (Hold'em) and for an occupied or out-of-range seat. The seat
+    // then appears in `SessionView.computer_seats`.
+    ComputerSeatChange add_computer_seat = 25;
+    // Empty a seat held by a computer player (#1563, #1564,
+    // spec/ComputerSeats.tla `RemoveComputer`). Acting leader only,
+    // between hands only; refused when the seat holds no computer
+    // player.
+    ComputerSeatChange remove_computer_seat = 26;
   }
+}
+
+// Add or remove a computer player in one seat (#1563, #1564). Acting
+// leader only, between hands only.
+message ComputerSeatChange {
+  // The seat number (1-based, in seat order) to fill with a computer
+  // player, or to empty of one.
+  uint32 seat_number = 1;
 }
 
 // Set the host turn-timer table setting (#581). Owner or leader,

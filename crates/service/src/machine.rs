@@ -309,6 +309,21 @@ pub enum TableCommand {
         /// The one-based seat number, or `None` for the rail.
         seat: Option<u8>,
     },
+    /// Fill an empty seat with a computer player (#1563, #1564,
+    /// `spec/ComputerSeats.tla` `AddComputer`). Acting leader only,
+    /// between hands only; `Seating::add_computer` refuses a game
+    /// played for chips and an occupied or out-of-range seat.
+    AddComputerSeat {
+        /// The one-based seat number to fill.
+        seat: u8,
+    },
+    /// Empty a seat held by a computer player (#1563, #1564,
+    /// `spec/ComputerSeats.tla` `RemoveComputer`). Acting leader
+    /// only, between hands only.
+    RemoveComputerSeat {
+        /// The one-based seat number to empty.
+        seat: u8,
+    },
     /// Mark the actor ready (or not) for the next hand. A lobby signal
     /// only; it never gates a hand start.
     SetReady {
@@ -1226,6 +1241,32 @@ impl TableMachine {
                     // leader-only, as does every move to a seat.
                     None if *member == actor => seating.stand_up(&lifecycle, actor)?,
                     None => seating.move_to_rail(&lifecycle, actor, *member)?,
+                }
+                Ok(Applied {
+                    state: next,
+                    events: vec![TableEvent::SessionChanged],
+                })
+            }
+            TableCommand::AddComputerSeat { seat } | TableCommand::RemoveComputerSeat { seat } => {
+                // spec/ComputerSeats.tla AddComputer / RemoveComputer
+                // (#1563, #1564): the seat map enforces acting-leader,
+                // between-hands, game and occupancy rules; the fresh
+                // view then lists the seat in `computer_seats`.
+                let actor = state
+                    .active_member(principal)
+                    .ok_or(TableError::NotMember)?;
+                let mut next = state.clone();
+                let lifecycle = next.lifecycle().clone();
+                let seating =
+                    next.seating
+                        .as_mut()
+                        .ok_or(TableError::Seating(SeatingError::Lifecycle(
+                            LifecycleError::NoGameSelected,
+                        )))?;
+                if matches!(command, TableCommand::AddComputerSeat { .. }) {
+                    seating.add_computer(&lifecycle, actor, *seat)?;
+                } else {
+                    seating.remove_computer(&lifecycle, actor, *seat)?;
                 }
                 Ok(Applied {
                     state: next,
@@ -5853,6 +5894,84 @@ mod tests {
             ]
         );
         assert_eq!(hand_view(&begun.state, OWNER_ID).own_cards.len(), 13);
+    }
+
+    #[test]
+    fn add_and_remove_computer_seat_commands_fill_and_empty_a_seat() {
+        // #1563: the host fills and empties computer seats through
+        // table commands (spec/ComputerSeats.tla AddComputer /
+        // RemoveComputer); an occupied seat and an empty removal
+        // are refused and change nothing.
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let mut state = SessionState::create(
+            "Solo game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: hearts_rules(),
+            },
+        )
+        .expect("select succeeds")
+        .state;
+        assert!(
+            apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::AddComputerSeat { seat: 1 },
+            )
+            .is_err()
+        );
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::AddComputerSeat { seat: 2 },
+        )
+        .expect("the host adds a computer")
+        .state;
+        assert_eq!(
+            state
+                .seating
+                .as_ref()
+                .expect("seating")
+                .computer_seats()
+                .collect::<Vec<_>>(),
+            [2]
+        );
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::RemoveComputerSeat { seat: 2 },
+        )
+        .expect("the host removes the computer")
+        .state;
+        assert!(
+            state
+                .seating
+                .as_ref()
+                .expect("seating")
+                .computer_seats()
+                .next()
+                .is_none()
+        );
+        assert!(
+            apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::RemoveComputerSeat { seat: 2 },
+            )
+            .is_err()
+        );
     }
 
     /// A begun solo Big Two hand: the owner in seat 1, computers in

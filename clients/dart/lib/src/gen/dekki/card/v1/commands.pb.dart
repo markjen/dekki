@@ -44,6 +44,8 @@ enum ApplyCommandRequest_Command {
   setEuchreConfig,
   setBigTwoConfig,
   setTurnTimer,
+  addComputerSeat,
+  removeComputerSeat,
   notSet
 }
 
@@ -78,6 +80,8 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     SetEuchreConfig? setEuchreConfig,
     SetBigTwoConfig? setBigTwoConfig,
     SetTurnTimer? setTurnTimer,
+    ComputerSeatChange? addComputerSeat,
+    ComputerSeatChange? removeComputerSeat,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -152,6 +156,12 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     if (setTurnTimer != null) {
       $result.setTurnTimer = setTurnTimer;
     }
+    if (addComputerSeat != null) {
+      $result.addComputerSeat = addComputerSeat;
+    }
+    if (removeComputerSeat != null) {
+      $result.removeComputerSeat = removeComputerSeat;
+    }
     return $result;
   }
   ApplyCommandRequest._() : super();
@@ -183,14 +193,37 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
     22: ApplyCommandRequest_Command.setEuchreConfig,
     23: ApplyCommandRequest_Command.setBigTwoConfig,
     24: ApplyCommandRequest_Command.setTurnTimer,
+    25: ApplyCommandRequest_Command.addComputerSeat,
+    26: ApplyCommandRequest_Command.removeComputerSeat,
     0: ApplyCommandRequest_Command.notSet
   };
   static final $pb.BuilderInfo _i = $pb.BuilderInfo(
       _omitMessageNames ? '' : 'ApplyCommandRequest',
       package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
       createEmptyInstance: create)
-    ..oo(0,
-        [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24])
+    ..oo(0, [
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26
+    ])
     ..aOS(1, _omitFieldNames ? '' : 'sessionId')
     ..aOS(2, _omitFieldNames ? '' : 'requestId')
     ..a<$fixnum.Int64>(
@@ -241,6 +274,10 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
         subBuilder: SetBigTwoConfig.create)
     ..aOM<SetTurnTimer>(24, _omitFieldNames ? '' : 'setTurnTimer',
         subBuilder: SetTurnTimer.create)
+    ..aOM<ComputerSeatChange>(25, _omitFieldNames ? '' : 'addComputerSeat',
+        subBuilder: ComputerSeatChange.create)
+    ..aOM<ComputerSeatChange>(26, _omitFieldNames ? '' : 'removeComputerSeat',
+        subBuilder: ComputerSeatChange.create)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -649,6 +686,108 @@ class ApplyCommandRequest extends $pb.GeneratedMessage {
   void clearSetTurnTimer() => clearField(24);
   @$pb.TagNumber(24)
   SetTurnTimer ensureSetTurnTimer() => $_ensure(23);
+
+  /// Fill an empty seat with a computer player (#1563, #1564,
+  /// spec/ComputerSeats.tla `AddComputer`). Acting leader only,
+  /// between hands only; refused for a game played for chips
+  /// (Hold'em) and for an occupied or out-of-range seat. The seat
+  /// then appears in `SessionView.computer_seats`.
+  @$pb.TagNumber(25)
+  ComputerSeatChange get addComputerSeat => $_getN(24);
+  @$pb.TagNumber(25)
+  set addComputerSeat(ComputerSeatChange v) {
+    setField(25, v);
+  }
+
+  @$pb.TagNumber(25)
+  $core.bool hasAddComputerSeat() => $_has(24);
+  @$pb.TagNumber(25)
+  void clearAddComputerSeat() => clearField(25);
+  @$pb.TagNumber(25)
+  ComputerSeatChange ensureAddComputerSeat() => $_ensure(24);
+
+  /// Empty a seat held by a computer player (#1563, #1564,
+  /// spec/ComputerSeats.tla `RemoveComputer`). Acting leader only,
+  /// between hands only; refused when the seat holds no computer
+  /// player.
+  @$pb.TagNumber(26)
+  ComputerSeatChange get removeComputerSeat => $_getN(25);
+  @$pb.TagNumber(26)
+  set removeComputerSeat(ComputerSeatChange v) {
+    setField(26, v);
+  }
+
+  @$pb.TagNumber(26)
+  $core.bool hasRemoveComputerSeat() => $_has(25);
+  @$pb.TagNumber(26)
+  void clearRemoveComputerSeat() => clearField(26);
+  @$pb.TagNumber(26)
+  ComputerSeatChange ensureRemoveComputerSeat() => $_ensure(25);
+}
+
+/// Add or remove a computer player in one seat (#1563, #1564). Acting
+/// leader only, between hands only.
+class ComputerSeatChange extends $pb.GeneratedMessage {
+  factory ComputerSeatChange({
+    $core.int? seatNumber,
+  }) {
+    final $result = create();
+    if (seatNumber != null) {
+      $result.seatNumber = seatNumber;
+    }
+    return $result;
+  }
+  ComputerSeatChange._() : super();
+  factory ComputerSeatChange.fromBuffer($core.List<$core.int> i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromBuffer(i, r);
+  factory ComputerSeatChange.fromJson($core.String i,
+          [$pb.ExtensionRegistry r = $pb.ExtensionRegistry.EMPTY]) =>
+      create()..mergeFromJson(i, r);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ComputerSeatChange',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'dekki.card.v1'),
+      createEmptyInstance: create)
+    ..a<$core.int>(1, _omitFieldNames ? '' : 'seatNumber', $pb.PbFieldType.OU3)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.deepCopy] instead. '
+      'Will be removed in next major version')
+  ComputerSeatChange clone() => ComputerSeatChange()..mergeFromMessage(this);
+  @$core.Deprecated('Using this can add significant overhead to your binary. '
+      'Use [GeneratedMessageGenericExtensions.rebuild] instead. '
+      'Will be removed in next major version')
+  ComputerSeatChange copyWith(void Function(ComputerSeatChange) updates) =>
+      super.copyWith((message) => updates(message as ComputerSeatChange))
+          as ComputerSeatChange;
+
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  static ComputerSeatChange create() => ComputerSeatChange._();
+  ComputerSeatChange createEmptyInstance() => create();
+  static $pb.PbList<ComputerSeatChange> createRepeated() =>
+      $pb.PbList<ComputerSeatChange>();
+  @$core.pragma('dart2js:noInline')
+  static ComputerSeatChange getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ComputerSeatChange>(create);
+  static ComputerSeatChange? _defaultInstance;
+
+  /// The seat number (1-based, in seat order) to fill with a computer
+  /// player, or to empty of one.
+  @$pb.TagNumber(1)
+  $core.int get seatNumber => $_getIZ(0);
+  @$pb.TagNumber(1)
+  set seatNumber($core.int v) {
+    $_setUnsignedInt32(0, v);
+  }
+
+  @$pb.TagNumber(1)
+  $core.bool hasSeatNumber() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearSeatNumber() => clearField(1);
 }
 
 /// Set the host turn-timer table setting (#581). Owner or leader,
