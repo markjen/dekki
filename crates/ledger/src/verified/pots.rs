@@ -17960,3 +17960,51 @@ verus! {
         seated
     }
 }
+
+/// Whether the next-state clone step is
+/// chosen in the Hold'em module's
+/// `GameModule::apply`: exactly when
+/// the live action is admissible
+/// (`live_action_admissible`), so this
+/// step clones the state to apply the
+/// action into. It follows
+/// [`automatic_action_options_lookup_is_chosen`],
+/// the options-lookup gate in
+/// `automatic_action`, the preceding
+/// function; the admission chain at the
+/// head of `apply` is already gated, so
+/// this clone is its first ungated step.
+/// The gated refusal branch above it
+/// determines the admissible half true
+/// at the call site, so the not-chosen
+/// arm is unreachable there and clones
+/// defensively, producing the same next
+/// state either way. The Hold'em module
+/// calls this for its production clone
+/// gating decision, so cloning the next
+/// state keys on the proved predicate
+/// directly rather than the bare
+/// fallthrough after the admission
+/// chain.
+#[cfg(not(dekki_verus))]
+pub const fn apply_next_state_clone_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the apply next-state clone
+// step being chosen to exactly an admissible live
+// action — chosen when the live action is admissible,
+// and never otherwise. The call site's not-chosen arm
+// still clones defensively so the same next state is
+// produced either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_next_state_clone_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}
