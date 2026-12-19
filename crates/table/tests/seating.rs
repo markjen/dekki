@@ -4,7 +4,7 @@ use dekki_table::{
     lifecycle::{
         Game, LifecycleAction as Action, LifecycleError, MemberId, Mode, Phase, TableLifecycle,
     },
-    seating::{Seating, SeatingError},
+    seating::{Seating, SeatingError, computer_member, computer_seat},
 };
 use proptest::prelude::*;
 
@@ -221,6 +221,35 @@ fn rail_waits_only_for_an_open_seat_not_a_computer_seat() {
         seats.check_begin_hand(&table, OWNER),
         Err(SeatingError::RailWaiting)
     );
+}
+
+#[test]
+fn hand_occupants_name_computer_seats_by_their_reserved_ids() {
+    let table = join(&table(Game::BigTwo), BOB);
+    let mut seats = Seating::new(&table, 4).unwrap();
+    assert_eq!(seats.hand_occupants(), [OWNER]);
+    seats.add_computer(&table, OWNER, 2).unwrap();
+    seats.move_seat(&table, OWNER, BOB, 4).unwrap();
+    // Seat three is open, so the hand's seats close up: the owner,
+    // the computer in seat two, then Bob.
+    assert_eq!(seats.hand_occupants(), [OWNER, computer_member(2), BOB]);
+    assert_eq!(computer_seat(computer_member(2)), Some(2));
+    assert_eq!(computer_seat(computer_member(10)), Some(10));
+    // Member ids count up from zero, so no member holds a reserved id.
+    assert_eq!(computer_seat(OWNER), None);
+    assert_eq!(computer_seat(MemberId(1 << 40)), None);
+}
+
+#[test]
+fn holdem_takes_no_computer_seats() {
+    // Hold'em is played for chips and a computer seat holds none.
+    let table = table(Game::Holdem);
+    let mut seats = Seating::new(&table, 6).unwrap();
+    assert_eq!(
+        seats.add_computer(&table, OWNER, 2),
+        Err(SeatingError::ComputerNotSupported)
+    );
+    assert_eq!(seats.computer_seats().count(), 0);
 }
 
 #[test]

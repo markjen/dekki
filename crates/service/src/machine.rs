@@ -765,7 +765,8 @@ impl TableError {
                 | SeatingError::RailWaiting
                 | SeatingError::NotEnoughSeated
                 | SeatingError::NotComputer
-                | SeatingError::NoHumanSeated => StatusClass::FailedPrecondition,
+                | SeatingError::NoHumanSeated
+                | SeatingError::ComputerNotSupported => StatusClass::FailedPrecondition,
             },
             Self::InvalidRules | Self::InvalidTurnTimer => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,
@@ -1427,10 +1428,13 @@ impl TableMachine {
                 // from the ledger: the hand records what each seat
                 // started with, for the settlement the end-hand slice
                 // drives.
+                // Computer seats (#1564) deal too: each takes its
+                // reserved `computer_member` id, so every per-seat list
+                // stays aligned with the hand's seats.
                 let seated: Vec<MemberId> = next
                     .seating
                     .as_ref()
-                    .map(|seating| seating.seats().iter().flatten().copied().collect())
+                    .map(dekki_table::seating::Seating::hand_occupants)
                     .unwrap_or_default();
                 let seat_count =
                     u8::try_from(seated.len()).expect("the seat map caps at ten seats");
@@ -5655,6 +5659,91 @@ mod tests {
             .try_into()
             .expect("three cards");
         TurnAction::Hearts(dekki_game_hearts::Action::Pass(picks))
+    }
+
+    #[test]
+    fn begin_hand_deals_computer_seats_their_reserved_ids() {
+        // spec/ComputerSeats.tla Start (#1564): two members and two
+        // computer seats make a Big Two hand. Each computer seat takes
+        // its reserved id, so the hand's seat list stays aligned with
+        // its four seats. No command adds a computer seat yet, so the
+        // test fills them on the seat map directly. (A hand with one
+        // member waits on the lifecycle's two-member rule,
+        // spec/TableLifecycle.tla.)
+        use dekki_table::seating::{computer_member, computer_seat};
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let mut state = SessionState::create(
+            "Friday game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        state = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("join succeeds")
+        .state;
+        let guest_id = state.active_member(&guest).expect("guest joined");
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: big_two_rules(),
+            },
+        )
+        .expect("select succeeds")
+        .state;
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: guest_id,
+                seat: Some(3),
+            },
+        )
+        .expect("leader seats the guest")
+        .state;
+        let lifecycle = state.lifecycle().clone();
+        let seating = state
+            .seating
+            .as_mut()
+            .expect("selecting a game seats the owner");
+        for seat in [2, 4] {
+            seating
+                .add_computer(&lifecycle, OWNER_ID, seat)
+                .expect("the host adds a computer");
+        }
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("two members and two computers start a hand");
+        let flow = begun.state.flow.as_ref().expect("a flow exists");
+        assert_eq!(
+            flow.hand_members,
+            [OWNER_ID, computer_member(2), guest_id, computer_member(4)]
+        );
+        assert_eq!(flow.member_at(Seat(2)), Some(computer_member(2)));
+        assert_eq!(computer_seat(flow.hand_members[3]), Some(4));
+        assert_eq!(computer_seat(OWNER_ID), None);
+        assert_eq!(computer_seat(guest_id), None);
+        // Both members are dealt a full Big Two hand.
+        assert_eq!(hand_view(&begun.state, OWNER_ID).own_cards.len(), 13);
+        assert_eq!(hand_view(&begun.state, guest_id).own_cards.len(), 13);
     }
 
     #[test]
