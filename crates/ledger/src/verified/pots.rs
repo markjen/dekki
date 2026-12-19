@@ -18346,3 +18346,55 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the trailing unreachable
+/// else step is chosen in the Hold'em
+/// module's `GameModule::apply`:
+/// exactly when the live action is
+/// admissible
+/// (`live_action_admissible`), so this
+/// step performs the trailing else's
+/// `debug_assert` and turn assignment.
+/// It follows
+/// [`apply_turn_advance_assignment_is_chosen`],
+/// the turn-advance assignment gate in
+/// the branch above it in `apply`, so
+/// this trailing else is the next
+/// ungated step. The gated admission
+/// chain above it determines the
+/// admissible half true at the
+/// trailing-else site, so the
+/// not-chosen arm is unreachable there
+/// and performs the same
+/// `debug_assert` and assignment
+/// defensively, advancing the turn the
+/// same way either way. The Hold'em
+/// module calls this for its
+/// production trailing-else gating
+/// decision, so that step keys on the
+/// proved predicate directly rather
+/// than the bare fallthrough into the
+/// trailing else.
+#[cfg(not(dekki_verus))]
+pub const fn apply_trailing_unreachable_else_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the apply trailing
+// unreachable-else step being chosen to exactly an
+// admissible live action — chosen when the live action
+// is admissible, and never otherwise. The trailing-else
+// site's not-chosen arm still performs the same
+// debug_assert and assignment defensively so the turn
+// advances the same way either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_trailing_unreachable_else_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}
