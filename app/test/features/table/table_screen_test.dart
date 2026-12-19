@@ -433,6 +433,47 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await sync.dispose();
   });
+
+  testWidgets('computer seats are marked in game and named to act', (
+    tester,
+  ) async {
+    // #1564: computer seats hold no member, so the in-game table
+    // marks them with a Computer chip instead of the empty-seat dot,
+    // and a computer actor (a reserved id no member matches) reads
+    // "Computer is to act". The chip has no member details to open.
+    final transport = _Transport()
+      ..actor = 'reserved-computer-id'
+      ..computerSeats = [2, 3]
+      ..members = [
+        MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
+      ];
+    final sync = _sync(transport);
+    final handle = tester.ensureSemantics();
+    try {
+      await _show(tester, sync, _Adapter(), TableSeatCount.four);
+      expect(find.text('Computer is to act'), findsOneWidget);
+      expect(find.text('Computer'), findsNWidgets(2));
+      expect(find.text('PC'), findsNWidgets(2));
+      expect(
+        find.bySemanticsLabel('Computer, seat 2, computer player'),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel('Computer, seat 3, computer player'),
+        findsOneWidget,
+      );
+      // Seat 4 has neither a member nor a computer: still empty.
+      expect(find.bySemanticsLabel('Seat 4, empty'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('table-seat-2')));
+      await tester.pumpAndSettle();
+      expect(find.text('Score'), findsNothing);
+      expect(tester.takeException(), isNull);
+    } finally {
+      handle.dispose();
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
 }
 
 TableReadSync _sync(_Transport transport) =>
@@ -498,6 +539,7 @@ class _Transport implements TableReadTransport {
     MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
     MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
   ];
+  var computerSeats = <int>[];
   // The version `readHead` reports: bump it to simulate the server
   // publishing a new snapshot, which makes the sync re-fetch it.
   var version = Int64.ZERO;
@@ -519,6 +561,7 @@ class _Transport implements TableReadTransport {
         turnDeadlineUnixMs: deadline,
       ),
       members: members,
+      computerSeats: computerSeats,
     );
   }
 

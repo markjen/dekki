@@ -265,9 +265,14 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       final actor = session.members.where(
         (member) => member.memberId == actorId,
       );
-      turnLabel = actor.isEmpty
-          ? 'Another player is to act'
-          : '${actor.first.displayName} is to act';
+      // A computer seat's acting id is a reserved id, never a table
+      // member (#1563, #1564), so an actor no member matches at a
+      // table with computer seats is the computer to act.
+      turnLabel = actor.isNotEmpty
+          ? '${actor.first.displayName} is to act'
+          : session.computerSeats.isNotEmpty
+          ? 'Computer is to act'
+          : 'Another player is to act';
     }
 
     final canAct = yourTurn && state.canAct;
@@ -497,6 +502,23 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
   ) {
     final key = ValueKey('table-seat-$number');
     if (player == null) {
+      // A computer seat holds no member (#1563, #1564): mark it as a
+      // computer player in game, as the lobby does, instead of
+      // rendering it empty. There is no member to report, block, or
+      // show details for, so the chip has no tap action. A member
+      // seated at the same number wins over a stale computer-seat
+      // entry because that seat takes the member branch below.
+      if (session.computerSeats.contains(number)) {
+        return DekkiSeat(
+          key: key,
+          playerName: 'Computer',
+          initials: 'PC',
+          avatarColorIndex: number - 1,
+          compact: widget.seatCount.value >= 9,
+          customTag: 'Computer',
+          extraSemantics: 'seat $number, computer player',
+        );
+      }
       return Semantics(
         key: key,
         label: 'Seat $number, empty',

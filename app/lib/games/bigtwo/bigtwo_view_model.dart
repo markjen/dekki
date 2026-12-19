@@ -415,26 +415,55 @@ String? bigtwoMemberIdOnSeat(SessionView session, int viewSeat) {
   return null;
 }
 
+/// Whether a computer player holds a Big Two view seat (0–3) (#1564):
+/// the seat is listed in `SessionView.computer_seats` and no member
+/// sits there. A member seated at the same number wins over a stale
+/// computer-seat entry, as in the lobby.
+bool bigtwoIsComputerSeat(SessionView session, int viewSeat) {
+  return bigtwoNameOnSeat(session, viewSeat) == null &&
+      session.computerSeats.contains(bigtwoSessionSeat(viewSeat));
+}
+
+/// The name for a Big Two view seat held by someone other than the
+/// viewer: the display name, `Seat N · Computer` for a computer
+/// player (#1564, matching the lobby marking), `Seat N` when empty.
+String _bigtwoOtherSeatName(SessionView session, int viewSeat) {
+  final name = bigtwoNameOnSeat(session, viewSeat);
+  if (name != null) {
+    return name;
+  }
+  final sessionSeat = bigtwoSessionSeat(viewSeat);
+  return bigtwoIsComputerSeat(session, viewSeat)
+      ? 'Seat $sessionSeat · Computer'
+      : 'Seat $sessionSeat';
+}
+
 /// The viewer-relative name for a Big Two view seat: `You` for the
-/// viewer's own seat, the display name otherwise, `Seat N` when empty.
+/// viewer's own seat, the display name otherwise,
+/// `Seat N · Computer` for a computer player, `Seat N` when empty.
 String bigtwoSeatName(SessionView session, int viewSeat) {
   final viewerSeat = bigtwoViewerSeat(session);
   if (viewerSeat != 0 && bigtwoViewSeat(viewerSeat) == viewSeat) {
     return 'You';
   }
-  return bigtwoNameOnSeat(session, viewSeat) ??
-      'Seat ${bigtwoSessionSeat(viewSeat)}';
+  return _bigtwoOtherSeatName(session, viewSeat);
 }
 
 /// The possessive for a Big Two view seat in the lead-reset line: `your`
-/// for the viewer, `Priya's` otherwise.
+/// for the viewer, `Priya's` for a member,
+/// `the computer in seat N's` for a computer player (#1564).
 String bigtwoPossessive(SessionView session, int viewSeat) {
   final viewerSeat = bigtwoViewerSeat(session);
   if (viewerSeat != 0 && bigtwoViewSeat(viewerSeat) == viewSeat) {
     return 'your';
   }
   final name = bigtwoNameOnSeat(session, viewSeat);
-  return name == null ? 'their' : "$name's";
+  if (name != null) {
+    return "$name's";
+  }
+  return bigtwoIsComputerSeat(session, viewSeat)
+      ? "the computer in seat ${bigtwoSessionSeat(viewSeat)}'s"
+      : 'their';
 }
 
 /// Cards left in a Big Two view seat's hand, or 0 when the view does not
@@ -457,12 +486,12 @@ String bigtwoFinishPlace(int position) {
 }
 
 /// The passed-players line for the centre: `Sam passed`,
-/// `Sam and Jo passed`, or null when nobody has passed on the current
+/// `Sam and Jo passed`, `Seat 2 · Computer passed` for a computer
+/// player (#1564), or null when nobody has passed on the current
 /// combination.
 String? bigtwoPassedLine(SessionView session, BigTwoView view) {
   final names = [
-    for (final seat in view.passedSeats)
-      bigtwoNameOnSeat(session, seat) ?? 'Seat ${bigtwoSessionSeat(seat)}',
+    for (final seat in view.passedSeats) _bigtwoOtherSeatName(session, seat),
   ];
   if (names.isEmpty) {
     return null;
