@@ -344,6 +344,31 @@ mod tests {
     }
 
     #[test]
+    fn spends_a_two_to_follow_once_the_hand_is_short() {
+        // The complement of `holds_twos_back_early_and_passes`: at six
+        // cards (the `SPEND_TWOS_AT` boundary) the same 2♠ follow
+        // against A♠ is worth making instead of passing, so control
+        // is spent to shed rather than preserved.
+        let hand = vec![
+            card(Rank::Two, Suit::Spades),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+        ];
+        let v = view(hand, vec![card(Rank::Ace, Suit::Spades)], [6, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Two, Suit::Spades)]))
+        );
+    }
+
+    #[test]
     fn plays_the_strongest_beat_against_a_seat_about_to_go_out() {
         let hand = vec![
             card(Rank::Two, Suit::Spades),
