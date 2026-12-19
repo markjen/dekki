@@ -23,6 +23,10 @@ MODEL_STATE_BUDGET = {
     "CardHandling": 200_000,
     "ChipLedger": 3_500_000,
     "CommandProtocol": 6_000,
+    # Computer seats (#1564): three seats, two hands of three moves,
+    # 2,824 distinct states. The 5,000 budget leaves headroom for a
+    # fourth seat kind or one more pacing step.
+    "ComputerSeats": 5_000,
     # GameFlow grew from 65 to 483 states when the run/hand phase layer
     # (lobby -> dealing -> playing -> settled, dealer rotation, run
     # scores, pinned game) joined the stage machine (#64); parameterizing
