@@ -28,14 +28,14 @@
 //!   to go out, play the strongest legal beat, and avoid leading a
 //!   combination of a size any such opponent could follow to go out (a
 //!   single into a one-card seat, a pair into a two-card seat, a triple
-//!   into a three-card seat).
+//!   into a three-card seat, a five-card hand into a five-card seat).
 //!
 //! Seat integration (host controls, service-driven pacing, UI) lives in
 //! the service and app; this module is only the strategy.
 
-use dekki_rules_core::{Card, HandCards, Seat, Zone};
+use dekki_rules_core::{Card, HandCards, Rank, Seat, Suit, Zone};
 
-use crate::combo::classify;
+use crate::combo::{CombinationKind, classify};
 use crate::engine::{Action, BigTwoState, SEATS};
 use crate::order::{card_key, rank_value, sort_cards};
 
@@ -160,22 +160,20 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
         .copied()
         .filter(|cards| cards.len() == 3)
         .max_by_key(|cards| strength(cards));
-    // Every opponent about to go out counts, not only the closest:
-    // with seats at one and two cards, both a single and a pair lead
-    // can be followed to finish, by different seats.
-    let one_card_threat = view.has_opponent_with(1);
-    let two_card_threat = view.has_opponent_with(2);
-    let three_card_threat = view.has_opponent_with(3);
+    let highest_five = plays
+        .iter()
+        .copied()
+        .filter(|cards| cards.len() == 5)
+        .max_by_key(|cards| strength(cards));
     plays.iter().copied().min_by_key(|cards| {
         (
             lead_risk(
                 cards,
-                one_card_threat,
-                two_card_threat,
-                three_card_threat,
+                view,
                 highest,
                 highest_pair,
                 highest_triple,
+                highest_five,
             ),
             hand_cost(&remaining(&view.hand, cards)),
             strength(cards),
@@ -187,18 +185,25 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
 /// lead no such opponent can follow to finish, 1 for this hand's
 /// strongest lead of a size one of them could follow to finish, 2 for
 /// any weaker lead of such a size. A one-card seat can only go out on
-/// a single, a two-card seat only on a pair and a three-card seat
-/// only on a triple, so other sizes are safe; a 2 single, a pair of
-/// 2s and a triple of 2s cannot be beaten at all.
+/// a single, a two-card seat only on a pair, a three-card seat only
+/// on a triple and a five-card seat only on a five-card hand, so
+/// other sizes are safe; a 2 single, a pair of 2s, a triple of 2s and
+/// the top straight flush cannot be beaten at all. Every such
+/// opponent counts, not only the closest: with seats at one and two
+/// cards, both a single and a pair lead can be followed to finish, by
+/// different seats.
 fn lead_risk(
     cards: &[Card],
-    one_card_threat: bool,
-    two_card_threat: bool,
-    three_card_threat: bool,
+    view: &SeatView,
     highest: Option<Card>,
     highest_pair: Option<&Vec<Card>>,
     highest_triple: Option<&Vec<Card>>,
+    highest_five: Option<&Vec<Card>>,
 ) -> u8 {
+    let one_card_threat = view.has_opponent_with(1);
+    let two_card_threat = view.has_opponent_with(2);
+    let three_card_threat = view.has_opponent_with(3);
+    let five_card_threat = view.has_opponent_with(5);
     match cards.len() {
         1 if one_card_threat && rank_value(cards[0].rank()) == TWO => 0,
         1 if one_card_threat && Some(cards[0]) == highest => 1,
@@ -213,8 +218,19 @@ fn lead_risk(
             1
         }
         3 if three_card_threat => 2,
+        5 if five_card_threat && is_top_straight_flush(cards) => 0,
+        5 if five_card_threat && highest_five.is_some_and(|five| five.as_slice() == cards) => 1,
+        5 if five_card_threat => 2,
         _ => 0,
     }
+}
+
+/// Whether `cards` is the unbeatable five-card hand: the highest
+/// straight flush, 10♠ J♠ Q♠ K♠ A♠. A straight flush containing A♠
+/// can only be that hand, and no category or key beats it.
+fn is_top_straight_flush(cards: &[Card]) -> bool {
+    classify(cards).is_some_and(|combination| combination.kind == CombinationKind::StraightFlush)
+        && cards.contains(&Card::new(Rank::Ace, Suit::Spades))
 }
 
 /// The follow worth making, or `None` to pass.
@@ -711,6 +727,70 @@ mod tests {
             choose_action(&v, &legal),
             Some(Action::Play(vec![hand[3], hand[4], hand[5]]))
         );
+    }
+
+    #[test]
+    fn does_not_lead_a_five_card_hand_into_a_seat_with_five_cards() {
+        // A five-card seat can go out only by beating a five-card
+        // hand, so the straight that leaves the cheapest hand is
+        // passed over for a pair the seat cannot finish on.
+        let straight = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let pair = vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let mut hand = straight.clone();
+        hand.extend(pair.iter().copied());
+        let v = view(hand, Vec::new(), [7, 5, 9, 9]);
+        let legal = vec![Action::Play(straight), Action::Play(pair.clone())];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(pair)));
+
+        // With only five-card hands to lead, the highest is the
+        // hardest for the five-card seat to beat to go out.
+        let low = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let high = vec![
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Spades),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let mut hand = low.clone();
+        hand.extend(high.iter().copied());
+        let v = view(hand, Vec::new(), [10, 5, 9, 9]);
+        let legal = vec![Action::Play(low), Action::Play(high.clone())];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(high)));
+
+        // The top straight flush cannot be beaten at all, so it
+        // stays safe to lead into a five-card seat.
+        let top = vec![
+            card(Rank::Ten, Suit::Spades),
+            card(Rank::Jack, Suit::Spades),
+            card(Rank::Queen, Suit::Spades),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Spades),
+        ];
+        let pair = vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let mut hand = top.clone();
+        hand.extend(pair.iter().copied());
+        let v = view(hand, Vec::new(), [7, 5, 9, 9]);
+        let legal = vec![Action::Play(top.clone()), Action::Play(pair)];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(top)));
     }
 
     #[test]
