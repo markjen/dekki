@@ -90,7 +90,8 @@ use dekki_ledger::{
     invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
     is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
-    layer_amount, layer_is_refunded, layer_refund_absent_is_chosen, legal_options_are_admissible,
+    layer_amount, layer_is_refunded, layer_refund_absent_is_chosen,
+    legal_actions_options_lookup_is_chosen, legal_options_are_admissible,
     legal_options_are_blocked, listed_eligible_seat_return_absent_is_chosen,
     listed_eligible_seat_return_is_chosen, live_action_is_admissible,
     live_action_live_turn_scan_is_chosen, live_action_refusal_absent_is_chosen,
@@ -8889,4 +8890,25 @@ fn deal_with_dealer_handoff_is_chosen_exactly_when_seat_count_valid() {
     // keeps its existing error precedence).
     assert!(deal_with_dealer_handoff_is_chosen(true));
     assert!(!deal_with_dealer_handoff_is_chosen(false));
+}
+
+#[test]
+fn legal_actions_options_lookup_is_chosen_exactly_when_seated() {
+    // The Verus contract (#79) pins the
+    // legal-actions options-lookup step
+    // being chosen to exactly a seated
+    // seat. These cases pin the same
+    // answer at the API the Hold'em module
+    // calls for its options-lookup gating
+    // in `GameModule::legal_actions`,
+    // where no refusal branch sits above
+    // the lookup: a seated seat always
+    // looks up its exact options through
+    // `legal_options`, and an unseated
+    // seat is never chosen (the call site
+    // then looks up defensively so
+    // `legal_options` keeps its existing
+    // empty-options refusal).
+    assert!(legal_actions_options_lookup_is_chosen(true));
+    assert!(!legal_actions_options_lookup_is_chosen(false));
 }
