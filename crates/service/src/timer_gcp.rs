@@ -63,9 +63,12 @@
 //! re-reads the head and applies [`TableCommand::ComputerAct`] under
 //! [`system_principal`] only while that exact computer turn (hand and
 //! token, authority epoch) is still live and due. Early, stale and
-//! duplicate deliveries commit nothing. Nothing schedules a computer
-//! move yet: the call site after each commit lands in the next slice,
-//! so this path is live but inert until then.
+//! duplicate deliveries commit nothing. The call site after each
+//! commit is [`Service::schedule_next_computer_move`]: a member
+//! command, a computer-move delivery (chaining the next computer),
+//! or a timeout that leaves a computer seat to act schedules that
+//! move through [`ComputerMoveTaskScheduler`], which the binary
+//! attaches exactly when it serves this callback.
 //!
 //! [`TimerScheduler`]: dekki_table::timer::TimerScheduler
 //! [`process_timeout`]: dekki_table::timer::process_timeout
@@ -106,6 +109,7 @@ use crate::{
     Service,
     jwks_refresh::{JwksRefresher, RefreshableKeys},
     machine::{ComputerTurn, SessionState, TableCommand, TableEvent, TableMachine},
+    service::ComputerMoveScheduler,
 };
 
 /// The timer callback path on the table service. The full URL is
@@ -880,6 +884,61 @@ impl<T: TaskTransport> TimerScheduler<TableId> for CloudTasksTimerScheduler<T> {
     }
 }
 
+/// The [`ComputerMoveScheduler`] the binary attaches to the service
+/// (#1564): the Cloud Tasks scheduler behind a mutex, because the
+/// service shares it across request threads while scheduling takes
+/// `&mut`. Each call stamps `now` and the default pace, so the move
+/// is due [`COMPUTER_MOVE_PACE_MS`] after the turn starts. The lock
+/// is held across one blocking HTTPS create; computer turns are
+/// paced seconds apart per table, so contention is negligible, and
+/// the deterministic task name makes a raced duplicate a no-op.
+pub struct ComputerMoveTaskScheduler<T> {
+    inner: std::sync::Mutex<CloudTasksTimerScheduler<T>>,
+}
+
+impl<T> ComputerMoveTaskScheduler<T> {
+    /// Build the scheduler over `transport` for `config`'s queue.
+    #[must_use]
+    pub fn new(config: TimerConfig, transport: T) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(CloudTasksTimerScheduler::new(config, transport)),
+        }
+    }
+}
+
+impl ComputerMoveTaskScheduler<RestTaskTransport> {
+    /// The production scheduler: the public Cloud Tasks API with
+    /// metadata-server tokens for the runtime service account.
+    ///
+    /// # Errors
+    ///
+    /// [`TransportError::Http`] when the HTTP client cannot be built.
+    pub fn cloud_tasks(config: TimerConfig) -> Result<Self, TransportError> {
+        Ok(Self::new(config, RestTaskTransport::cloud_tasks()?))
+    }
+}
+
+impl<T: TaskTransport> ComputerMoveScheduler for ComputerMoveTaskScheduler<T> {
+    fn schedule_computer_move(
+        &self,
+        table: &TableId,
+        turn: &ComputerTurn,
+        authority_epoch: u64,
+    ) -> Result<(), String> {
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let mut scheduler = self
+            .inner
+            .lock()
+            .map_err(|_| "computer-move scheduler lock poisoned".to_owned())?;
+        scheduler
+            .schedule_computer_move(table, turn, authority_epoch, now_ms, COMPUTER_MOVE_PACE_MS)
+            .map_err(|error| error.to_string())
+    }
+}
+
 // -------------------------------------------------------- OIDC verification
 
 /// Verifies the OIDC token Cloud Tasks attaches to a delivery.
@@ -1487,14 +1546,26 @@ where
     let outcome = tokio::task::spawn_blocking(move || {
         let (store, machine) = state.service.timer_parts();
         let ctx = delivery_context();
-        match &delivery {
+        let outcome = match &delivery {
             Delivery::Deadline(deadline) => {
                 execute_timeout(store, machine, &table, system_principal(), *deadline, &ctx)
             }
             Delivery::ComputerMove(computer) => {
                 execute_computer_move(store, machine, &table, computer, &ctx)
             }
+        };
+        // A committed delivery can leave the next computer seat to
+        // act (consecutive computers, or a human timeout passing the
+        // turn to one): schedule its paced move (#1564). A replay
+        // re-attempts the same deterministic schedule, recovering a
+        // schedule lost after the original commit.
+        if matches!(
+            outcome,
+            Ok(TimeoutOutcome::Committed(_) | TimeoutOutcome::Replayed(_))
+        ) {
+            state.service.schedule_next_computer_move(&table);
         }
+        outcome
     })
     .await;
     let outcome = match outcome {
