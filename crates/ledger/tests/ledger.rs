@@ -129,14 +129,14 @@ use dekki_ledger::{
     showdown_is_all_in, showdown_outcome_record_is_chosen, showdown_phase_complete_is_chosen,
     showdown_pot_decomposition_is_chosen, showdown_reveal_is_consistent,
     showdown_reveal_scan_is_chosen, showdown_seated_complete_contender_reveal_is_consistent,
-    showdown_street_bet_clear_is_chosen, showdown_turn_clear_is_chosen, split_pot,
-    stack_after_excess_return, stack_after_fold_win, stack_after_moving_to_pot,
-    stack_after_showdown_award, stacks_match_seats, starting_stack_is_valid,
-    street_bet_after_moving_to_pot, street_close_is_chosen, street_is_flop, street_is_preflop,
-    street_is_river, street_ready_to_close, table_shape_is_valid,
-    too_few_players_refusal_is_chosen, top_seat_update_absent_is_chosen, top_seat_update_is_chosen,
-    turn_advance_is_chosen, turn_is_absent, uncalled_excess_amount, uncalled_scan_step,
-    unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips,
+    showdown_street_bet_clear_is_chosen, showdown_success_return_is_chosen,
+    showdown_turn_clear_is_chosen, split_pot, stack_after_excess_return, stack_after_fold_win,
+    stack_after_moving_to_pot, stack_after_showdown_award, stacks_match_seats,
+    starting_stack_is_valid, street_bet_after_moving_to_pot, street_close_is_chosen,
+    street_is_flop, street_is_preflop, street_is_river, street_ready_to_close,
+    table_shape_is_valid, too_few_players_refusal_is_chosen, top_seat_update_absent_is_chosen,
+    top_seat_update_is_chosen, turn_advance_is_chosen, turn_is_absent, uncalled_excess_amount,
+    uncalled_scan_step, unseated_seat_is_empty, viewer_is_hand_owner, wager_additional_chips,
     wager_ceiling_absent_is_chosen, wager_ceiling_is_chosen, wager_is_admissible, wager_is_full,
     wager_is_offered, wager_may_be_offered, wager_min_target_listing_is_chosen,
     wager_offer_absent_is_chosen, wager_range, wager_range_absent_is_chosen, wager_range_is_chosen,
@@ -8742,4 +8742,20 @@ fn showdown_event_push_is_chosen_exactly_when_board_complete() {
     // and an incomplete board's never is.
     assert!(showdown_event_push_is_chosen(true));
     assert!(!showdown_event_push_is_chosen(false));
+}
+
+#[test]
+fn showdown_success_return_is_chosen_exactly_when_board_complete() {
+    // The Verus contract (#79) pins the showdown
+    // success-return step being chosen to exactly
+    // a complete board. These cases pin the same
+    // answer at the API the Hold'em module calls for
+    // its success-return gating in
+    // `Holdem::showdown`, where the board-refusal
+    // branch returns for an incomplete board: a
+    // complete board always returns success
+    // after the showdown event is pushed,
+    // and an incomplete board never does.
+    assert!(showdown_success_return_is_chosen(true));
+    assert!(!showdown_success_return_is_chosen(false));
 }
