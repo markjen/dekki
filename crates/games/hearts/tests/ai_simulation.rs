@@ -11,7 +11,7 @@
 use dekki_game_hearts::{
     Action, Hearts, HeartsRules, Phase, SeatView, choose_action, fold_hand, match_over, points,
 };
-use dekki_rules_core::{Card, DeterministicEntropy, GameModule, Seat, Suit};
+use dekki_rules_core::{Card, DeterministicEntropy, GameModule, Seat, Suit, Zone};
 
 /// The trivial baseline's play, restricted to the legal plays: lead
 /// the lowest non-point card, follow suit with the lowest card of the
@@ -116,6 +116,39 @@ fn play_hand(seed: u64, hand_number: u32, match_scores: [i32; 4], ai_seats: [boo
         cards = next.cards;
     }
     panic!("hand did not complete within 200 steps (seed {seed})");
+}
+
+#[test]
+fn seat_view_contains_only_that_seats_hand() {
+    // The hidden-card boundary, pinned directly: the simulation would
+    // not catch a leak into `view.hand`, since choices are still drawn
+    // from the legal set.
+    let mut entropy = DeterministicEntropy::new(42);
+    let dealt = Hearts
+        .deal_hand(&HeartsRules::default(), 1, [0; 4], 4, &mut entropy)
+        .expect("deal");
+    let state = &dealt.transition.state;
+    let cards = &dealt.transition.cards;
+    for seat_number in 1..=4u8 {
+        let seat = Seat(seat_number);
+        let view = SeatView::from_state(state, cards, seat, &[]);
+        assert_eq!(view.hand, cards.cards_in(Zone::Hand(seat)));
+        for other_number in 1..=4u8 {
+            let other = Seat(other_number);
+            assert_eq!(
+                view.hand_sizes[(other_number - 1) as usize],
+                cards.cards_in(Zone::Hand(other)).len()
+            );
+            if other != seat {
+                for card in cards.cards_in(Zone::Hand(other)) {
+                    assert!(
+                        !view.hand.contains(&card),
+                        "seat {seat_number} view leaks {card:?} from seat {other_number}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
