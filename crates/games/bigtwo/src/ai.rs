@@ -500,6 +500,37 @@ mod tests {
     }
 
     #[test]
+    fn leads_a_low_single_when_the_closest_seat_has_three_cards() {
+        // The lead-side complement of
+        // `leads_a_pair_not_a_low_single_into_a_seat_with_one_card`:
+        // three cards is above the `THREAT_AT` boundary, so the
+        // risky-single penalty does not apply and the same hand
+        // leads its low single (4♥), keeping the pair together,
+        // instead of spending the pair to avoid a low lead.
+        let hand = vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::King, Suit::Diamonds),
+        ];
+        let v = view(hand, Vec::new(), [4, 3, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Four, Suit::Hearts)]),
+            Action::Play(vec![card(Rank::Nine, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Nine, Suit::Spades)]),
+            Action::Play(vec![card(Rank::King, Suit::Diamonds)]),
+            Action::Play(vec![
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Spades),
+            ]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Four, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
     fn hand_cost_counts_rank_groups_and_credits_high_cards() {
         assert_eq!(hand_cost(&[]), 0);
         assert_eq!(hand_cost(&[card(Rank::Four, Suit::Hearts)]), 2);
