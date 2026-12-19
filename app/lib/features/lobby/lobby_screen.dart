@@ -1088,6 +1088,17 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     bool interactive = true,
   }) {
     final member = seat.member;
+    if (member == null && seat.isComputer) {
+      // Computer seats hold no member (#1563): mark the seat as a
+      // computer player instead of offering it as open. Host
+      // add/remove controls are a later slice, so no tap action.
+      return ListTile(
+        key: ValueKey('lobby-seat-${seat.seatNumber}'),
+        leading: const ExcludeSemantics(child: CircleAvatar(child: Text('AI'))),
+        title: Text('Seat ${seat.seatNumber} · Computer'),
+        subtitle: const Text('Computer player'),
+      );
+    }
     if (member == null) {
       return ListTile(
         key: ValueKey('lobby-seat-${seat.seatNumber}'),

@@ -170,6 +170,48 @@ void main() {
       expect(model.shareInviteVisible, isTrue);
     });
 
+    test('computer seats are marked, seated, and not open (#1563)', () {
+      // One human plus three computer players fills a Hearts table:
+      // the computer seats hold no member, so without
+      // SessionView.computerSeats they would read as open seats and
+      // the start gate would never enable for a solo human.
+      final session = _session(
+        viewerId: 'priya',
+        members: _heartsTable(seated: 1),
+      )..computerSeats.addAll([2, 3, 4]);
+      final model = LobbyViewModel.fromSession(session);
+      expect(model.seats.map((seat) => seat.isComputer), [
+        false,
+        true,
+        true,
+        true,
+      ]);
+      expect(model.seats.map((seat) => seat.isOpen), [
+        false,
+        false,
+        false,
+        false,
+      ]);
+      expect(model.openSeats, isEmpty);
+      expect(model.seatedCount, 4);
+      expect(model.seatsFilled, isTrue);
+      expect(model.shareInviteVisible, isFalse);
+      expect(model.startGate.enabled, isTrue);
+    });
+
+    test('a member wins over a stale computer-seat entry (#1563)', () {
+      final session = _session(
+        viewerId: 'priya',
+        members: _heartsTable(seated: 2),
+      )..computerSeats.addAll([2, 3, 9]);
+      final model = LobbyViewModel.fromSession(session);
+      expect(model.seats[1].member?.memberId, 'sam');
+      expect(model.seats[1].isComputer, isFalse);
+      expect(model.seats[2].isComputer, isTrue);
+      expect(model.openSeats, [4]);
+      expect(model.seatedCount, 3);
+    });
+
     test('the viewer on the rail has no seat', () {
       final model = LobbyViewModel.fromSession(
         _session(

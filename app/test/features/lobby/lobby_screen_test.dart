@@ -27,6 +27,25 @@ import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
+  testWidgets('computer seats render as computer players, not open (#1563)', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..members = _members(seated: 1)
+      ..computerSeats = [2, 3, 4];
+    final sync = _sync(transport);
+    await _show(tester, sync, _CommandTransport());
+
+    expect(find.text('Seat 2 · Computer'), findsOneWidget);
+    expect(find.text('Seat 3 · Computer'), findsOneWidget);
+    expect(find.text('Seat 4 · Computer'), findsOneWidget);
+    expect(find.text('Computer player'), findsNWidgets(3));
+    expect(find.textContaining('open'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('only the viewer can open their chip ledger from Stack', (
     tester,
   ) async {
@@ -1400,6 +1419,7 @@ class _Transport implements TableReadTransport {
   var leaderId = 'priya';
   var rules = _heartsRules();
   var members = _members();
+  var computerSeats = <int>[];
   var snapshots = 0;
   var eventReads = 0;
   var waitingForHost = false;
@@ -1419,6 +1439,7 @@ class _Transport implements TableReadTransport {
       defaultStack: Int64(1000),
       leaderMemberId: leaderId,
       turnTimerSeconds: turnTimerSeconds,
+      computerSeats: computerSeats,
     );
   }
 
