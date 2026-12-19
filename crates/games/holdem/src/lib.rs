@@ -4913,7 +4913,38 @@ impl GameModule for Holdem {
                 )))
                 .unwrap_or(0)]
             };
-        self.deal_with_button(config, seats, button, stacks, entropy)
+        // The deal-with-stacks handoff step is
+        // gated by the Verus-proved
+        // `deal_with_stacks_handoff_is_chosen`
+        // (#79): chosen exactly when the
+        // configured deal is admissible, and
+        // never otherwise, so handing the drawn
+        // button and the real stacks to
+        // `deal_with_button` keys on the proved
+        // predicate rather than the bare
+        // configured-deal-admissible half,
+        // whose exact value it is. The
+        // configured-deal refusal branch above
+        // returns for an inadmissible
+        // configured deal, so that half is
+        // necessarily true here and the handoff
+        // decision is unchanged. The gate's
+        // not-chosen arm is unreachable here and
+        // hands off defensively, so the same
+        // result is returned either way.
+        if dekki_ledger::deal_with_stacks_handoff_is_chosen(configured_deal_admissible) {
+            self.deal_with_button(config, seats, button, stacks, entropy)
+        } else {
+            // Unreachable: the configured-deal
+            // refusal branch above returns for
+            // an inadmissible configured deal.
+            debug_assert!(
+                false,
+                "deal-with-stacks handoff gate fell through: \
+                 configured_deal_admissible={configured_deal_admissible}"
+            );
+            self.deal_with_button(config, seats, button, stacks, entropy)
+        }
     }
 
     /// Deal with the table's real starting stacks and the run's
