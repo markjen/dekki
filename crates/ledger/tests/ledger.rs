@@ -39,24 +39,24 @@ use dekki_ledger::{
     button_refusal_is_chosen, call_is_offered, call_offer_absent_is_chosen, call_payment,
     call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
-    card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
-    check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
-    check_wager_additional_chips_is_chosen, check_wager_full_raise_classification_is_chosen,
-    check_wager_success_return_is_chosen, chips_conserved, close_streets_board_deal_is_chosen,
-    close_streets_board_dealt_event_is_chosen, close_streets_current_bet_reset_is_chosen,
-    close_streets_last_acted_bet_reset_is_chosen, close_streets_last_aggressor_reset_is_chosen,
-    close_streets_last_full_raise_reset_is_chosen, close_streets_resumption_return_is_chosen,
-    close_streets_river_aggressor_reset_is_chosen, close_streets_runout_continuation_is_chosen,
-    close_streets_street_advance_is_chosen, close_streets_street_bet_reset_is_chosen,
-    close_streets_turn_seating_is_chosen, composition_standard_deck_is_chosen,
-    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
-    config_refusal_is_chosen, configured_button_deal_is_admissible,
-    configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
-    configured_deal_is_admissible, configured_deal_refusal_absent_is_chosen,
-    configured_deal_refusal_is_chosen, conserved_total_after_chips,
-    contender_drop_absent_is_chosen, contender_drop_is_chosen, contender_is_admissible,
-    contender_is_rankable, contender_listing_absent_is_chosen, contributes_to_layer,
-    contribution_after_excess_debit, contribution_after_excess_return,
+    card_is_visible_by_reveal_or_default, card_visible_showdown_hand_match_is_chosen,
+    check_is_free, check_is_offered, check_offer_absent_is_chosen, check_refusal_absent_is_chosen,
+    check_refusal_is_chosen, check_wager_additional_chips_is_chosen,
+    check_wager_full_raise_classification_is_chosen, check_wager_success_return_is_chosen,
+    chips_conserved, close_streets_board_deal_is_chosen, close_streets_board_dealt_event_is_chosen,
+    close_streets_current_bet_reset_is_chosen, close_streets_last_acted_bet_reset_is_chosen,
+    close_streets_last_aggressor_reset_is_chosen, close_streets_last_full_raise_reset_is_chosen,
+    close_streets_resumption_return_is_chosen, close_streets_river_aggressor_reset_is_chosen,
+    close_streets_runout_continuation_is_chosen, close_streets_street_advance_is_chosen,
+    close_streets_street_bet_reset_is_chosen, close_streets_turn_seating_is_chosen,
+    composition_standard_deck_is_chosen, config_invalid_blinds_refusal_is_chosen, config_is_valid,
+    config_refusal_absent_is_chosen, config_refusal_is_chosen,
+    configured_button_deal_is_admissible, configured_button_deal_refusal_absent_is_chosen,
+    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
+    configured_deal_refusal_absent_is_chosen, configured_deal_refusal_is_chosen,
+    conserved_total_after_chips, contender_drop_absent_is_chosen, contender_drop_is_chosen,
+    contender_is_admissible, contender_is_rankable, contender_listing_absent_is_chosen,
+    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposed_extraction_is_chosen,
     current_pots_decomposed_return_is_chosen, current_pots_decomposition_is_chosen,
@@ -9229,4 +9229,26 @@ fn is_complete_phase_complete_check_is_chosen_exactly_when_phase_complete() {
     // way).
     assert!(is_complete_phase_complete_check_is_chosen(true));
     assert!(!is_complete_phase_complete_check_is_chosen(false));
+}
+
+#[test]
+fn card_visible_showdown_hand_match_is_chosen_exactly_when_showdown_hand() {
+    // The Verus contract (#79) pins the
+    // `card_visible` showdown-hand
+    // match step being chosen to
+    // exactly a showdown outcome with
+    // the card in a hand zone. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls for
+    // its match gating in
+    // `GameModule::card_visible`: a
+    // showdown hand always enters the
+    // reveal match, and anything else
+    // is never chosen (the match site
+    // then evaluates the same match
+    // defensively so `card_visible`
+    // answers the same way either
+    // way).
+    assert!(card_visible_showdown_hand_match_is_chosen(true));
+    assert!(!card_visible_showdown_hand_match_is_chosen(false));
 }

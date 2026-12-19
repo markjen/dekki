@@ -6158,7 +6158,27 @@ impl GameModule for Holdem {
         // `card_is_visible_by_reveal_or_default` (#79):
         // the card is visible exactly when either half
         // holds, and hidden when neither does.
-        let showdown_reveal_authorized = match (&state.outcome, cards.zone_of(card)) {
+        // The showdown-hand match step is
+        // gated by the Verus-proved
+        // `card_visible_showdown_hand_match_is_chosen`
+        // (#79): chosen exactly when the
+        // outcome is a showdown and the
+        // card sits in a hand zone, and
+        // never otherwise, so entering
+        // the reveal match keys on the
+        // proved predicate rather than
+        // the bare outcome/zone pattern,
+        // whose exact match half it is.
+        // The not-chosen arm still
+        // evaluates the same match
+        // defensively, so `card_visible`
+        // answers the same way either
+        // way.
+        let showdown_hand_match = matches!(
+            (&state.outcome, cards.zone_of(card)),
+            (Some(Outcome::Showdown(_)), Some(Zone::Hand(_)))
+        );
+        let evaluate_showdown_reveal = || match (&state.outcome, cards.zone_of(card)) {
             (Some(Outcome::Showdown(showdown)), Some(Zone::Hand(owner))) => {
                 // Seat membership is the Verus-proved `is_seated`
                 // (#79): only a seat in `1..=seats()` can have its
@@ -6256,6 +6276,15 @@ impl GameModule for Holdem {
             }
             _ => false,
         };
+        let showdown_reveal_authorized =
+            if dekki_ledger::card_visible_showdown_hand_match_is_chosen(showdown_hand_match) {
+                evaluate_showdown_reveal()
+            } else {
+                // Not chosen: no showdown hand;
+                // evaluate the same match
+                // defensively.
+                evaluate_showdown_reveal()
+            };
         // Default visibility is the Verus-proved
         // `default_card_is_visible` (#79): outside the
         // showdown reveal above, a hand zone is visible
