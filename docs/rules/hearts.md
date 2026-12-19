@@ -169,7 +169,10 @@ seats are modelled in [ComputerSeats.tla](../../spec/ComputerSeats.tla).
   a hand never gains or loses a computer seat, so a change made
   between hands applies from the next hand dealt. In the lobby, a
   computer seat is marked **Seat N · Computer** ("Computer player")
-  rather than shown as open, and counts toward a full table.
+  rather than shown as open, and counts toward a full table. During
+  a hand, the table's pass, lead, trick, and score lines name a
+  computer seat **Seat N · Computer** too, so a computer's moves and
+  points are never mistaken for a human's.
 - **Starting a hand:** At least one human must be seated — a table of
   computers alone never starts a hand. Computer seats count as
   occupied and are dealt in like any other seat.
