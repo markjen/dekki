@@ -4044,7 +4044,33 @@ impl Holdem {
                     );
                     hand.try_into().map_err(|_| Error::IllegalAction)?
                 };
-            hole.push((seat, pair));
+            // The hole-hand record step is gated by the
+            // Verus-proved
+            // `showdown_hole_hand_record_is_chosen`
+            // (#79): chosen exactly when the hole hand is
+            // complete, and never otherwise, so recording
+            // the converted pair among the hole hands
+            // evaluation reads keys on the proved
+            // predicate rather than the bare
+            // hole-hand-complete half, whose exact value
+            // it is. The hole-hand-refusal branch above
+            // returns for an incomplete hand, so that
+            // half is necessarily true here and the record
+            // decision is unchanged. The gate's
+            // not-chosen arm is unreachable here and
+            // records defensively.
+            if dekki_ledger::showdown_hole_hand_record_is_chosen(hole_hand_complete) {
+                hole.push((seat, pair));
+            } else {
+                // Unreachable: the hole-hand-refusal branch
+                // above returns for an incomplete hand.
+                debug_assert!(
+                    false,
+                    "hole-hand-record gate fell through: \
+                     hole_hand_complete={hole_hand_complete}"
+                );
+                hole.push((seat, pair));
+            }
         }
         // The all-in showdown decision is the Verus-proved
         // `showdown_is_all_in` (#79): no contender holds

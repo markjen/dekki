@@ -16836,3 +16836,46 @@ verus! {
         hole_hand_complete
     }
 }
+
+/// Whether the hole-hand record step is chosen in the
+/// Hold'em module's `Holdem::showdown`: exactly when the
+/// contender's hole hand is complete
+/// (`hole_hand_complete`), so the converted pair is
+/// recorded among the hole hands showdown evaluation
+/// reads. The hole-hand-refusal branch above this step
+/// returns when the hand is not complete, so it is
+/// necessarily complete when this step runs and the
+/// record is always chosen. When the hand is incomplete
+/// the record is never chosen, so showdown refuses
+/// instead. The Hold'em module calls this for its
+/// production hole-hand-record gating decision, so
+/// recording the pair keys on the proved predicate
+/// directly rather than the bare hole-hand-complete
+/// half, whose exact value this predicate carries
+/// through. It follows
+/// [`showdown_hole_hand_conversion_is_chosen`], the
+/// hole-hand-conversion gate before it in
+/// `Holdem::showdown`, in the complete-hand proceed
+/// decision it continues.
+#[cfg(not(dekki_verus))]
+pub const fn showdown_hole_hand_record_is_chosen(hole_hand_complete: bool) -> bool {
+    hole_hand_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the hole-hand record step
+// being chosen to exactly a complete hole hand (which
+// the hole-hand-refusal branch in `Holdem::showdown`
+// has established by returning when the hand is
+// incomplete) — chosen when the hole-hand-complete half
+// is true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_hole_hand_record_is_chosen(hole_hand_complete: bool)
+        -> (result: bool)
+        ensures
+            result == hole_hand_complete,
+    {
+        hole_hand_complete
+    }
+}
