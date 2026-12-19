@@ -4405,14 +4405,46 @@ impl Holdem {
             );
             state.phase = Phase::Complete;
         }
-        state.outcome = Some(Outcome::Showdown(Showdown {
-            pots: pot_list.clone(),
-            awards: awards.clone(),
-            order: result.order,
-            shown: result.shown.clone(),
-            mucked: result.mucked.clone(),
-            ranks: result.ranks,
-        }));
+        // The outcome-record step is gated by the
+        // Verus-proved
+        // `showdown_outcome_record_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so recording
+        // `outcome` after the phase is
+        // completed keys on the proved predicate rather
+        // than the bare board-complete half, whose
+        // exact value it is. The board-refusal branch
+        // above returns for an incomplete board, so
+        // that half is necessarily true here and the
+        // recording decision is unchanged. The gate's
+        // not-chosen arm is unreachable here and
+        // records defensively.
+        if dekki_ledger::showdown_outcome_record_is_chosen(board_complete) {
+            state.outcome = Some(Outcome::Showdown(Showdown {
+                pots: pot_list.clone(),
+                awards: awards.clone(),
+                order: result.order,
+                shown: result.shown.clone(),
+                mucked: result.mucked.clone(),
+                ranks: result.ranks,
+            }));
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "outcome-record gate fell through: \
+                 board_complete={board_complete}"
+            );
+            state.outcome = Some(Outcome::Showdown(Showdown {
+                pots: pot_list.clone(),
+                awards: awards.clone(),
+                order: result.order,
+                shown: result.shown.clone(),
+                mucked: result.mucked.clone(),
+                ranks: result.ranks,
+            }));
+        }
         events.push(Event::Showdown {
             pots: pot_list,
             awards,
