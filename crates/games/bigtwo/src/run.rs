@@ -30216,7 +30216,7 @@ mod tests {
         // The ceiling one-thousand-twenty-fourth-range is exactly a
         // one-thousand-twenty-fourth of the range for each seat,
         // rounded up, and half the ceiling
-        // two-hundred-fifty-sixth-range, rounded up: one thousand twenty-four
+        // five-hundred-twelfth-range, rounded up: one thousand twenty-four
         // times it is the range rounded up to a
         // multiple of one thousand twenty-four, and it is the floor
         // one-thousand-twenty-fourth-range or one more.
