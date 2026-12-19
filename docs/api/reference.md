@@ -74,7 +74,10 @@ unauthenticated.
   table setting (#581): 15, 30, 60 or 120 seconds per turn, absent
   when the timer is off (the default). It is the setting the next
   deal pins, not a deadline; a running turn's deadline is
-  `HandView.turn_deadline_unix_ms`; and `chip_limits` (below).
+  `HandView.turn_deadline_unix_ms`; `chip_limits` (below); and
+  `computer_seats` — the one-based seat numbers held by computer
+  players, in seat order; those seats hold no member, so they never
+  appear in `members`. Empty from older servers.
 - **`ChipLimits`** — `table_maximum` (the largest stack a host grant
   may leave), `ceiling` (the most chips the table may ever issue) and
   `issued` (chips issued so far), so a client can explain an
