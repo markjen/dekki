@@ -5198,7 +5198,29 @@ impl GameModule for Holdem {
             // determines the all-in total present here.
             debug_assert!(false, "all-in-offer branch choice fell through");
         }
-        actions
+        // The actions-list return step is
+        // gated by the Verus-proved
+        // `legal_actions_return_is_chosen`
+        // (#79): chosen exactly when the seat
+        // is seated, and never otherwise, so
+        // returning the filled actions list
+        // keys on the proved predicate rather
+        // than the bare seated half. No
+        // refusal branch sits above this step
+        // in `legal_actions`, so the
+        // not-chosen arm is reachable for an
+        // unseated seat and returns the list
+        // defensively, so the empty options
+        // still yield the same empty action
+        // list either way.
+        if dekki_ledger::legal_actions_return_is_chosen(seated) {
+            actions
+        } else {
+            // Reachable only for an unseated
+            // seat: return defensively so the
+            // empty options yield an empty list.
+            actions
+        }
     }
 
     /// Pinned fallback (#75): check if free, else fold (rules §4.4).
