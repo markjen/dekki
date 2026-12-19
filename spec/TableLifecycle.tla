@@ -11,9 +11,18 @@
 \* view and re-checked in the commit transaction (CheckAtCommit = TRUE).
 \* spec/alternatives/TableLifecycleNoRecheck.cfg skips the commit-time
 \* re-check and breaks OnlyLeaderHostActions.
+\*
+\* Computer seats (#1582, #1564; spec/ComputerSeats.tla): a hand start
+\* names how many computer seats the hand deals to. Seats live in the
+\* seating model, so here the count is abstract, read from the seat map
+\* at commit. A hand needs two occupants, members or computers, so one
+\* member with computer seats can play. The owner is always a member,
+\* so a hand always has a member. With no computer seats this is the
+\* old two-member rule.
 EXTENDS Integers, FiniteSets, TLC
 
-CONSTANTS Players, Owner, MaxOps, MaxHands, MaxInvite, CheckAtCommit, None, System
+CONSTANTS Players, Owner, MaxOps, MaxHands, MaxInvite, CheckAtCommit, None, System,
+          MaxComputers
 VARIABLES s, ops, online, present, leader, pending, actor
 
 Games == {"holdem", "hearts", "big2", "euchre"}
@@ -21,7 +30,9 @@ Modes == {"cloud", "local"}
 Phases == {"idle", "playing", "archived"}
 NoGame == "none"
 HostRequests ==
-  [kind : {"select"}, game : Games] \cup [kind : {"begin", "end"}]
+  [kind : {"select"}, game : Games]
+    \cup [kind : {"begin"}, computers : 0..MaxComputers]
+    \cup [kind : {"end"}]
 Vars == <<s, ops, online, present, leader, pending, actor>>
 
 NextLeaders(ps) ==
@@ -32,7 +43,8 @@ NextLeaders(ps) ==
 
 Init ==
   /\ s \in {[mode |-> mode, members |-> {Owner}, accounts |-> {},
-              invite |-> 1, game |-> NoGame, phase |-> "idle", hand |-> 0]
+              invite |-> 1, game |-> NoGame, phase |-> "idle", hand |-> 0,
+              occupied |-> 0]
              : mode \in Modes}
   /\ ops = 0
   /\ online = TRUE
@@ -98,13 +110,15 @@ ValidHost(p, r) ==
   /\ p = leader
   /\ CASE r.kind = "select" -> s.phase = "idle" /\ r.game # s.game
        [] r.kind = "begin"  -> /\ s.phase = "idle" /\ s.game \in Games
-                               /\ Cardinality(s.members) >= 2 /\ s.hand < MaxHands
+                               /\ Cardinality(s.members) + r.computers >= 2
+                               /\ s.hand < MaxHands
        [] r.kind = "end"    -> s.phase = "playing"
 
 HostApplies(r) ==
   CASE r.kind = "select" -> [s EXCEPT !.game = r.game]
-    [] r.kind = "begin"  -> [s EXCEPT !.phase = "playing", !.hand = @ + 1]
-    [] r.kind = "end"    -> [s EXCEPT !.phase = "idle"]
+    [] r.kind = "begin"  -> [s EXCEPT !.phase = "playing", !.hand = @ + 1,
+                                      !.occupied = Cardinality(s.members) + r.computers]
+    [] r.kind = "end"    -> [s EXCEPT !.phase = "idle", !.occupied = 0]
 
 HostWithinBounds(r) ==
   r.kind = "begin" => s.hand < MaxHands
@@ -146,6 +160,7 @@ TypeOK ==
   /\ Owner \in s.members /\ s.members \subseteq Players
   /\ s.accounts \subseteq s.members /\ s.invite \in 1..MaxInvite
   /\ s.phase \in Phases /\ s.hand \in 0..MaxHands
+  /\ s.occupied \in 0..(Cardinality(Players) + MaxComputers)
   /\ ops \in 0..MaxOps /\ online \in BOOLEAN
   /\ present \subseteq s.members /\ leader \in s.members \cup {None}
   /\ pending \in [Players -> HostRequests \cup {None}]
@@ -154,6 +169,11 @@ TypeOK ==
 OwnerLeadsWhenPresent == Owner \in present => leader = Owner
 LeaderIsConnected == leader # None => leader \in present
 SomeoneLeads == present # {} => leader # None
+
+\* A hand in play started with two occupants, members or computer
+\* seats (#1582). `occupied` is the count recorded at the hand's start,
+\* cleared when it ends.
+HandStartsWithTwoOccupants == s.phase = "playing" => s.occupied >= 2
 
 LifecycleStep ==
   /\ s'.mode = s.mode

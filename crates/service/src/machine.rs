@@ -1404,8 +1404,16 @@ impl TableMachine {
                     seating.check_begin_hand(state.lifecycle(), actor)?;
                 }
                 let mut next = state.clone();
-                next.membership
-                    .apply(LifecycleAction::BeginHand { actor }, entropy(ctx))?;
+                // The hand's computer seats count as occupants
+                // (#1582, spec/TableLifecycle.tla `begin`).
+                let computers = state
+                    .seating
+                    .as_ref()
+                    .map_or(0, dekki_table::seating::Seating::computer_count);
+                next.membership.apply(
+                    LifecycleAction::BeginHand { actor, computers },
+                    entropy(ctx),
+                )?;
                 next.ready.clear();
                 let rules = next
                     .selected_rules
@@ -5662,14 +5670,79 @@ mod tests {
     }
 
     #[test]
+    fn one_member_and_three_computer_seats_start_a_big_two_hand() {
+        // #1582, spec/TableLifecycle.tla `begin`: computer seats count
+        // as occupants, so the owner alone with three computers plays.
+        use dekki_table::seating::computer_member;
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let mut state = SessionState::create(
+            "Solo game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: big_two_rules(),
+            },
+        )
+        .expect("select succeeds")
+        .state;
+        // Alone with no computer seats, the hand is refused.
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect_err("one occupant cannot start a hand");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        let lifecycle = state.lifecycle().clone();
+        let seating = state
+            .seating
+            .as_mut()
+            .expect("selecting a game seats the owner");
+        for seat in 2..=4 {
+            seating
+                .add_computer(&lifecycle, OWNER_ID, seat)
+                .expect("the host adds a computer");
+        }
+        let begun = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("the owner and three computers start a hand");
+        assert_eq!(begun.state.lifecycle().phase(), Phase::Playing);
+        let flow = begun.state.flow.as_ref().expect("a flow exists");
+        assert_eq!(
+            flow.hand_members,
+            [
+                OWNER_ID,
+                computer_member(2),
+                computer_member(3),
+                computer_member(4)
+            ]
+        );
+        assert_eq!(hand_view(&begun.state, OWNER_ID).own_cards.len(), 13);
+    }
+
+    #[test]
     fn begin_hand_deals_computer_seats_their_reserved_ids() {
         // spec/ComputerSeats.tla Start (#1564): two members and two
         // computer seats make a Big Two hand. Each computer seat takes
         // its reserved id, so the hand's seat list stays aligned with
         // its four seats. No command adds a computer seat yet, so the
-        // test fills them on the seat map directly. (A hand with one
-        // member waits on the lifecycle's two-member rule,
-        // spec/TableLifecycle.tla.)
+        // test fills them on the seat map directly.
         use dekki_table::seating::{computer_member, computer_seat};
         let machine = TableMachine::default();
         let owner = principal("owner");

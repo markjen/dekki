@@ -133,6 +133,10 @@ pub enum LifecycleAction {
     BeginHand {
         /// Who asked.
         actor: MemberId,
+        /// How many computer seats the hand deals to, read from the seat
+        /// map at commit (#1582). A hand needs two occupants, members or
+        /// computers, so one member with computer seats can play.
+        computers: u8,
     },
     /// `EndPlay(p)`: settle the hand and return to the lobby.
     EndHand {
@@ -151,7 +155,7 @@ impl LifecycleAction {
             | Self::Archive { actor }
             | Self::Restore { actor }
             | Self::SelectGame { actor, .. }
-            | Self::BeginHand { actor }
+            | Self::BeginHand { actor, .. }
             | Self::EndHand { actor } => actor,
         }
     }
@@ -202,8 +206,9 @@ pub enum LifecycleError {
     /// A hand cannot start before a game is selected.
     #[error("no game is selected")]
     NoGameSelected,
-    /// A hand needs at least two members.
-    #[error("at least two members are needed to start a hand")]
+    /// A hand needs at least two occupants: members, or one member and
+    /// computer seats.
+    #[error("at least two players are needed to start a hand")]
     NotEnoughMembers,
     /// A counter would overflow. Unreachable in practice; checked arithmetic refuses it.
     #[error("a table counter would overflow")]
@@ -477,13 +482,16 @@ impl TableLifecycle {
                 }
                 next.game = Some(game);
             }
-            LifecycleAction::BeginHand { actor } => {
+            LifecycleAction::BeginHand { actor, computers } => {
                 self.require(actor, Capability::StartHand)?;
                 self.require_idle()?;
                 if self.game.is_none() {
                     return Err(LifecycleError::NoGameSelected);
                 }
-                if self.members.len() < 2 {
+                // spec/TableLifecycle.tla `begin`: two occupants, members
+                // or computer seats. The owner is always a member, so a
+                // hand always has one.
+                if self.members.len() + usize::from(computers) < 2 {
                     return Err(LifecycleError::NotEnoughMembers);
                 }
                 next.phase = Phase::Playing;

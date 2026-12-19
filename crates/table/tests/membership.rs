@@ -45,7 +45,15 @@ fn mid_hand_leave_goes_away_and_retires_with_settlement() {
             0,
         )
         .unwrap();
-    state.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+    state
+        .apply(
+            Action::BeginHand {
+                actor: OWNER,
+                computers: 0,
+            },
+            0,
+        )
+        .unwrap();
     assert_eq!(state.remove(OWNER, FIRST, 0), Err(Error::HandInProgress));
     assert_eq!(state.leave(FIRST, 0), Ok(MemberState::Leaving));
     assert!(state.table().members().contains(&FIRST));
@@ -87,7 +95,15 @@ fn deletion_waits_for_settlement_mid_hand_and_reports_completion() {
             0,
         )
         .unwrap();
-    state.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+    state
+        .apply(
+            Action::BeginHand {
+                actor: OWNER,
+                computers: 0,
+            },
+            0,
+        )
+        .unwrap();
     assert_eq!(
         state.request_delete(FIRST, 0),
         Ok(DeleteOutcome::PendingUntilSettlement)
@@ -321,7 +337,15 @@ mod account_link {
                 0,
             )
             .unwrap();
-        state.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+        state
+            .apply(
+                Action::BeginHand {
+                    actor: OWNER,
+                    computers: 0,
+                },
+                0,
+            )
+            .unwrap();
         let resolution = Some((FIRST, ACCOUNT_ID, KeepMembership::Guest));
         let before = state.clone();
         assert_eq!(
@@ -339,7 +363,14 @@ mod account_link {
             0,
         )
         .unwrap();
-        away.apply(Action::BeginHand { actor: OWNER }, 0).unwrap();
+        away.apply(
+            Action::BeginHand {
+                actor: OWNER,
+                computers: 0,
+            },
+            0,
+        )
+        .unwrap();
         away.leave(FIRST, 0).unwrap();
         assert_eq!(
             away.link_account(&"guest", "account", None, 0),
@@ -357,7 +388,13 @@ mod account_link {
             )
             .unwrap();
         playing
-            .apply(Action::BeginHand { actor: OWNER }, 0)
+            .apply(
+                Action::BeginHand {
+                    actor: OWNER,
+                    computers: 0,
+                },
+                0,
+            )
             .unwrap();
         assert!(matches!(
             playing.link_account(&"guest", "account", None, 0),
@@ -396,7 +433,10 @@ mod account_link {
                     }
                     3 => {
                         let _ = state.apply(Action::SelectGame { actor: OWNER, game: Game::Hearts }, 0);
-                        let _ = state.apply(Action::BeginHand { actor: OWNER }, 0);
+                        let _ = state.apply(Action::BeginHand {
+            actor: OWNER,
+            computers: 0,
+        }, 0);
                     }
                     _ => { let _ = state.apply(Action::EndHand { actor: OWNER }, 0); }
                 }

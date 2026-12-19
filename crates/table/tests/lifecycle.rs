@@ -28,7 +28,8 @@ const PLAYERS: u64 = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Req {
     Select(Game),
-    Begin,
+    /// A hand start naming its computer-seat count (#1582).
+    Begin(u8),
     End,
 }
 
@@ -36,7 +37,7 @@ impl Req {
     fn action(self, actor: MemberId) -> A {
         match self {
             Self::Select(game) => A::SelectGame { actor, game },
-            Self::Begin => A::BeginHand { actor },
+            Self::Begin(computers) => A::BeginHand { actor, computers },
             Self::End => A::EndHand { actor },
         }
     }
@@ -134,10 +135,10 @@ mod reference {
             self.leader == Some(p)
                 && match r {
                     Req::Select(g) => self.phase == Phase::Idle && self.game != Some(g),
-                    Req::Begin => {
+                    Req::Begin(computers) => {
                         self.phase == Phase::Idle
                             && self.game.is_some()
-                            && self.members.count_ones() >= 2
+                            && self.members.count_ones() + u32::from(computers) >= 2
                     }
                     Req::End => self.phase == Phase::Playing,
                 }
@@ -167,7 +168,7 @@ mod reference {
             if applies {
                 match r {
                     Req::Select(g) => n.game = Some(g),
-                    Req::Begin => {
+                    Req::Begin(_) => {
                         n.phase = Phase::Playing;
                         n.hand += 1;
                     }
@@ -387,12 +388,18 @@ fn joining_grants_no_host_capability() {
             actor: BOB,
             game: Game::Euchre,
         },
-        A::BeginHand { actor: BOB },
+        A::BeginHand {
+            actor: BOB,
+            computers: 0,
+        },
     ] {
         assert_eq!(t.apply(action), Err(E::PermissionDenied), "{action:?}");
     }
     assert_eq!(
-        t.apply(A::BeginHand { actor: CAROL }),
+        t.apply(A::BeginHand {
+            actor: CAROL,
+            computers: 0,
+        }),
         Err(E::NotMember),
         "a non-member is refused before authorization"
     );
@@ -510,7 +517,13 @@ fn archive_blocks_joins_rotation_and_play_until_restored() {
         Err(E::Archived)
     );
     assert_eq!(t.apply(A::RotateInvite { actor: OWNER }), Err(E::Archived));
-    assert_eq!(t.apply(A::BeginHand { actor: OWNER }), Err(E::Archived));
+    assert_eq!(
+        t.apply(A::BeginHand {
+            actor: OWNER,
+            computers: 0,
+        }),
+        Err(E::Archived)
+    );
     assert_eq!(t.apply(A::Archive { actor: OWNER }), Err(E::Archived));
     assert!(
         t.apply(A::Link { member: BOB }).is_ok(),
@@ -544,7 +557,10 @@ fn archive_blocks_joins_rotation_and_play_until_restored() {
 fn a_hand_pins_the_game() {
     let t = table_with_hand_ready();
     assert_eq!(
-        TableLifecycle::create(Mode::Cloud, OWNER).apply(A::BeginHand { actor: OWNER }),
+        TableLifecycle::create(Mode::Cloud, OWNER).apply(A::BeginHand {
+            actor: OWNER,
+            computers: 0,
+        }),
         Err(E::NoGameSelected)
     );
     let solo = TableLifecycle::create(Mode::Cloud, OWNER)
@@ -554,9 +570,20 @@ fn a_hand_pins_the_game() {
         })
         .unwrap();
     assert_eq!(
-        solo.apply(A::BeginHand { actor: OWNER }),
+        solo.apply(A::BeginHand {
+            actor: OWNER,
+            computers: 0,
+        }),
         Err(E::NotEnoughMembers)
     );
+    // One member with a computer seat makes two occupants (#1582).
+    let playing = solo
+        .apply(A::BeginHand {
+            actor: OWNER,
+            computers: 1,
+        })
+        .expect("one member and a computer seat start a hand");
+    assert_eq!(playing.phase(), Phase::Playing);
     assert_eq!(
         t.apply(A::SelectGame {
             actor: OWNER,
@@ -569,7 +596,12 @@ fn a_hand_pins_the_game() {
         Err(E::NoHandInProgress)
     );
 
-    let playing = t.apply(A::BeginHand { actor: OWNER }).unwrap();
+    let playing = t
+        .apply(A::BeginHand {
+            actor: OWNER,
+            computers: 0,
+        })
+        .unwrap();
     assert_eq!(playing.phase(), Phase::Playing);
     assert_eq!(playing.hands_started(), 1);
     assert_eq!(
@@ -669,7 +701,10 @@ fn replay_no_recheck_deposed_acting_leader() {
             actor: BOB,
             game: Game::Euchre,
         },
-        A::BeginHand { actor: BOB },
+        A::BeginHand {
+            actor: BOB,
+            computers: 0,
+        },
     ] {
         assert_eq!(back.apply(stale), Err(E::PermissionDenied), "{stale:?}");
     }
@@ -685,7 +720,12 @@ fn replay_no_recheck_selection_drafted_before_a_hand_started() {
         game: Game::BigTwo,
     };
     assert!(idle.apply(stale).is_ok(), "valid when drafted");
-    let playing = idle.apply(A::BeginHand { actor: OWNER }).unwrap();
+    let playing = idle
+        .apply(A::BeginHand {
+            actor: OWNER,
+            computers: 0,
+        })
+        .unwrap();
     assert_eq!(playing.apply(stale), Err(E::HandInProgress));
 }
 
@@ -710,7 +750,7 @@ fn game() -> impl Strategy<Value = Game> {
 fn req() -> impl Strategy<Value = Req> {
     prop_oneof![
         game().prop_map(Req::Select),
-        Just(Req::Begin),
+        (0u8..=1).prop_map(Req::Begin),
         Just(Req::End)
     ]
 }
