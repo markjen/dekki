@@ -424,6 +424,35 @@ mod tests {
     }
 
     #[test]
+    fn plays_the_strongest_beat_when_the_closest_seat_has_two_cards() {
+        // The exact `THREAT_AT` boundary, between the pinned one-card
+        // threat and three-card cheap follow: two cards still counts
+        // as about to go out, so the same hand spends 2♠ on 8♠
+        // instead of following cheaply with 9♦.
+        let hand = vec![
+            card(Rank::Two, Suit::Spades),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+        ];
+        let v = view(hand, vec![card(Rank::Eight, Suit::Spades)], [7, 2, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Nine, Suit::Diamonds)]),
+            Action::Play(vec![card(Rank::Ten, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Jack, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Two, Suit::Spades)]))
+        );
+    }
+
+    #[test]
     fn leads_a_pair_not_a_low_single_into_a_seat_with_one_card() {
         let hand = vec![
             card(Rank::Four, Suit::Hearts),
