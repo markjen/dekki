@@ -4204,7 +4204,32 @@ impl Holdem {
                 state.seats(),
             )?
         };
-        let awards = pots::credits(&pot_list)?;
+        // The awards-credits step is gated by the
+        // Verus-proved
+        // `showdown_awards_credits_is_chosen` (#79):
+        // chosen exactly when the board is complete,
+        // and never otherwise, so crediting the
+        // decomposed pots as awards keys on the proved
+        // predicate rather than the bare
+        // board-complete half, whose exact value it
+        // is. The board-refusal branch above returns
+        // for an incomplete board, so that half is
+        // necessarily true here and the awards-credits
+        // decision is unchanged. The gate's not-chosen
+        // arm is unreachable here and credits
+        // defensively.
+        let awards = if dekki_ledger::showdown_awards_credits_is_chosen(board_complete) {
+            pots::credits(&pot_list)?
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "awards-credits gate fell through: \
+                 board_complete={board_complete}"
+            );
+            pots::credits(&pot_list)?
+        };
         for (seat, amount) in &awards {
             let i = State::idx(*seat);
             // Each award credit is the Verus-proved
