@@ -18102,3 +18102,51 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the seat-index lookup step
+/// is chosen in the Hold'em module's
+/// `GameModule::apply`: exactly when
+/// the live action is admissible
+/// (`live_action_admissible`), so this
+/// step looks up the acting seat's
+/// index for the action dispatch
+/// below. It follows
+/// [`apply_events_vector_creation_is_chosen`],
+/// the events-vector creation gate
+/// immediately above it in `apply`, so
+/// this lookup is the next ungated
+/// step. The gated admission chain above
+/// it determines the admissible half
+/// true at the call site, so the
+/// not-chosen arm is unreachable there
+/// and looks up the seat index
+/// defensively, producing the same
+/// seat index either way. The Hold'em
+/// module calls this for its production
+/// lookup gating decision, so looking
+/// up the seat index keys on the proved
+/// predicate directly rather than the
+/// bare fallthrough after the
+/// events-vector creation.
+#[cfg(not(dekki_verus))]
+pub const fn apply_seat_index_lookup_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the apply seat-index lookup
+// step being chosen to exactly an admissible live
+// action — chosen when the live action is admissible,
+// and never otherwise. The call site's not-chosen arm
+// still looks up the seat index defensively so the
+// same seat index is produced either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_seat_index_lookup_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}
