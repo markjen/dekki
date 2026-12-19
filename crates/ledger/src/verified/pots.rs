@@ -16962,3 +16962,46 @@ verus! {
         board_complete
     }
 }
+
+/// Whether the pot-decomposition step is chosen in
+/// the Hold'em module's `Holdem::showdown`: exactly
+/// when the board is complete (`board_complete`), so
+/// the listed contributions are decomposed into main
+/// and side pots after evaluation. The board-refusal
+/// branch above this step returns when the board is
+/// not complete, so it is necessarily complete when
+/// this step runs and the decomposition is always
+/// chosen. When the board is incomplete the
+/// decomposition is never chosen, so showdown refuses
+/// instead. The Hold'em module calls this for its
+/// production pot-decomposition gating decision, so
+/// decomposing the pots keys on the proved predicate
+/// directly rather than the bare board-complete half,
+/// whose exact value this predicate carries through.
+/// It follows
+/// [`showdown_contributions_listing_is_chosen`], the
+/// contributions-listing gate before it in
+/// `Holdem::showdown`, in the complete-board proceed
+/// decision it continues.
+#[cfg(not(dekki_verus))]
+pub const fn showdown_pot_decomposition_is_chosen(board_complete: bool) -> bool {
+    board_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the pot-decomposition step
+// being chosen to exactly a complete board (which the
+// board-refusal branch in `Holdem::showdown` has
+// established by returning when the board is
+// incomplete) — chosen when the board-complete half is
+// true, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn showdown_pot_decomposition_is_chosen(board_complete: bool)
+        -> (result: bool)
+        ensures
+            result == board_complete,
+    {
+        board_complete
+    }
+}
