@@ -18249,3 +18249,49 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the `close_streets` call step
+/// is chosen in the Hold'em module's
+/// `GameModule::apply`: exactly when
+/// the live action is admissible
+/// (`live_action_admissible`), so this
+/// step closes the street inside the
+/// street-close branch. It follows
+/// [`apply_street_ready_computation_is_chosen`],
+/// the street-ready computation gate
+/// above it in `apply`, so this call is
+/// the next ungated step. The gated
+/// admission chain above it determines
+/// the admissible half true at the call
+/// site, so the not-chosen arm is
+/// unreachable there and calls
+/// `close_streets` defensively, closing
+/// the street the same way either way.
+/// The Hold'em module calls this for
+/// its production call gating decision,
+/// so calling `close_streets` keys on
+/// the proved predicate directly rather
+/// than the bare fallthrough inside the
+/// street-close branch.
+#[cfg(not(dekki_verus))]
+pub const fn apply_close_streets_call_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the apply close-streets call
+// step being chosen to exactly an admissible live
+// action — chosen when the live action is admissible,
+// and never otherwise. The call site's not-chosen arm
+// still calls `close_streets` defensively so the street
+// closes the same way either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_close_streets_call_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}

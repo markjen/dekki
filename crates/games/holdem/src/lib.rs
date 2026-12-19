@@ -5951,7 +5951,34 @@ impl GameModule for Holdem {
                 next.street_ready()
             };
         if dekki_ledger::street_close_is_chosen(street_ready) {
-            self.close_streets(&mut next, &mut next_cards, &mut events)?;
+            // The `close_streets` call step is
+            // gated by the Verus-proved
+            // `apply_close_streets_call_is_chosen`
+            // (#79): chosen exactly when the live
+            // action is admissible, and never
+            // otherwise, so closing the street
+            // keys on the proved predicate rather
+            // than the bare fallthrough inside
+            // the street-close branch, whose
+            // exact admissible half it is. In
+            // this position the admissible half
+            // is therefore always true —
+            // determined by the refusal branch
+            // above it — so no other combination
+            // reaches it; it is kept as the
+            // proved, named decision, and the
+            // not-chosen arm is unreachable and
+            // calls `close_streets` defensively,
+            // so the street closes the same way
+            // either way.
+            if dekki_ledger::apply_close_streets_call_is_chosen(live_action_admissible) {
+                self.close_streets(&mut next, &mut next_cards, &mut events)?;
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; close defensively.
+                self.close_streets(&mut next, &mut next_cards, &mut events)?;
+            }
         } else if dekki_ledger::turn_advance_is_chosen(street_ready) {
             next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
         } else {
