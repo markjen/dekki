@@ -4123,9 +4123,36 @@ impl Holdem {
                 state.seats(),
             )?
         };
-        let contributions: Vec<(Seat, u64)> = (1..=state.seats())
-            .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
-            .collect();
+        // The contributions-listing step is gated by the
+        // Verus-proved
+        // `showdown_contributions_listing_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so listing each
+        // seat's contribution for pot decomposition keys
+        // on the proved predicate rather than the bare
+        // board-complete half, whose exact value it is.
+        // The board-refusal branch above returns for an
+        // incomplete board, so that half is necessarily
+        // true here and the listing decision is
+        // unchanged. The gate's not-chosen arm is
+        // unreachable here and lists defensively.
+        let contributions: Vec<(Seat, u64)> =
+            if dekki_ledger::showdown_contributions_listing_is_chosen(board_complete) {
+                (1..=state.seats())
+                    .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
+                    .collect()
+            } else {
+                // Unreachable: the board-refusal branch above
+                // returns for an incomplete board.
+                debug_assert!(
+                    false,
+                    "contributions-listing gate fell through: \
+                     board_complete={board_complete}"
+                );
+                (1..=state.seats())
+                    .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
+                    .collect()
+            };
         // Folded membership is the same Verus-proved
         // `contender_listing_absent_is_chosen` (#79)
         // `current_pots` keys on: chosen exactly when the
