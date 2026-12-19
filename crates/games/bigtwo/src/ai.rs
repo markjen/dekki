@@ -394,6 +394,36 @@ mod tests {
     }
 
     #[test]
+    fn follows_cheaply_when_the_closest_seat_has_three_cards() {
+        // The complement of
+        // `plays_the_strongest_beat_against_a_seat_about_to_go_out`:
+        // three cards is above the `THREAT_AT` boundary, so the same
+        // hand follows 8♠ with its cheapest cost-improving beat
+        // (9♦) and keeps 2♠ as control instead of spending it.
+        let hand = vec![
+            card(Rank::Two, Suit::Spades),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+        ];
+        let v = view(hand, vec![card(Rank::Eight, Suit::Spades)], [7, 3, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Nine, Suit::Diamonds)]),
+            Action::Play(vec![card(Rank::Ten, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Jack, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Nine, Suit::Diamonds)]))
+        );
+    }
+
+    #[test]
     fn leads_a_pair_not_a_low_single_into_a_seat_with_one_card() {
         let hand = vec![
             card(Rank::Four, Suit::Hearts),
