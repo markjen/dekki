@@ -358,6 +358,13 @@ message HandView {
   // complete (settled chips show in `pots`) and for games without chips
   // (#367).
   repeated MemberAmount hand_contributions = 16;
+  // The table seat number (1-based, as in `MemberView.seat_number`
+  // and `SessionView.computer_seats`) of the player to act, when
+  // someone is to act. `acting_member_id` alone cannot name a
+  // computer seat: a computer holds no member, so clients could not
+  // tell which computer chip is to act (#1564). Absent when nobody
+  // is to act, and from a server that predates the field.
+  optional uint32 acting_seat_number = 17;
 }
 
 // One action the acting member may take. Exactly one field is set.

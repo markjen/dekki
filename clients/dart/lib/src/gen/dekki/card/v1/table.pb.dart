@@ -2420,6 +2420,7 @@ class HandView extends $pb.GeneratedMessage {
     $fixnum.Int64? turnDeadlineUnixMs,
     $core.Iterable<$core.String>? foldedMemberIds,
     $core.Iterable<$1.MemberAmount>? handContributions,
+    $core.int? actingSeatNumber,
   }) {
     final $result = create();
     if (handId != null) {
@@ -2470,6 +2471,9 @@ class HandView extends $pb.GeneratedMessage {
     if (handContributions != null) {
       $result.handContributions.addAll(handContributions);
     }
+    if (actingSeatNumber != null) {
+      $result.actingSeatNumber = actingSeatNumber;
+    }
     return $result;
   }
   HandView._() : super();
@@ -2516,6 +2520,8 @@ class HandView extends $pb.GeneratedMessage {
     ..pc<$1.MemberAmount>(
         16, _omitFieldNames ? '' : 'handContributions', $pb.PbFieldType.PM,
         subBuilder: $1.MemberAmount.create)
+    ..a<$core.int>(
+        17, _omitFieldNames ? '' : 'actingSeatNumber', $pb.PbFieldType.OU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -2678,6 +2684,24 @@ class HandView extends $pb.GeneratedMessage {
   /// (#367).
   @$pb.TagNumber(16)
   $core.List<$1.MemberAmount> get handContributions => $_getList(15);
+
+  /// The table seat number (1-based, as in `MemberView.seat_number`
+  /// and `SessionView.computer_seats`) of the player to act, when
+  /// someone is to act. `acting_member_id` alone cannot name a
+  /// computer seat: a computer holds no member, so clients could not
+  /// tell which computer chip is to act (#1564). Absent when nobody
+  /// is to act, and from a server that predates the field.
+  @$pb.TagNumber(17)
+  $core.int get actingSeatNumber => $_getIZ(16);
+  @$pb.TagNumber(17)
+  set actingSeatNumber($core.int v) {
+    $_setUnsignedInt32(16, v);
+  }
+
+  @$pb.TagNumber(17)
+  $core.bool hasActingSeatNumber() => $_has(16);
+  @$pb.TagNumber(17)
+  void clearActingSeatNumber() => clearField(17);
 }
 
 enum LegalAction_Action {
