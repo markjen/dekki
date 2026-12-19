@@ -207,6 +207,34 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('Big Two non-leader sees no computer-seat controls (#1564)', (
+    tester,
+  ) async {
+    // The non-leader control test below stages the default Hearts
+    // rules; only the acting leader may add or remove a computer
+    // seat, so a Big Two guest gets the same pin under Big Two rules.
+    final transport = _Transport()
+      ..rules = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(),
+      )
+      ..viewerId = 'sam'
+      ..members = _members(seated: 2)
+      ..computerSeats = [3];
+    final sync = _sync(transport);
+    await _show(tester, sync, _CommandTransport());
+
+    expect(find.text('Big Two · 4 seats'), findsOneWidget);
+    expect(find.text('Seat 3 · Computer'), findsOneWidget);
+    expect(find.text('Seat 4 open'), findsOneWidget);
+    expect(find.text('Add computer'), findsNothing);
+    expect(find.text('Remove'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('leader adds and removes computer seats (#1563)', (tester) async {
     final transport = _Transport()
       ..members = _members(seated: 1)
