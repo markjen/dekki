@@ -1,0 +1,406 @@
+//! A Big Two computer player (#1564): the pure strategy behind AI seats.
+//!
+//! [`SeatView`] is everything a human in one seat could see: their own
+//! hand plus the public table (the combination to beat, who played it,
+//! cards left per seat, the finishing order and whether 3♦ is still
+//! required). It is built from [`BigTwoState::view`] and the seat's own
+//! hand zone only, so the strategy has no path to another seat's cards or
+//! the deck order.
+//!
+//! [`choose_action`] picks one of the engine's legal actions for that
+//! seat. It never invents a move: the result is always an element of the
+//! `legal` slice it is given (normally
+//! [`GameModule::legal_actions`](dekki_rules_core::GameModule::legal_actions)),
+//! so every AI play is legal under the pinned variant by construction,
+//! including the opening card, pass lockout and lead reset. It is a pure
+//! function with no randomness: the same view and legal actions always
+//! give the same choice, so a hand replays identically.
+//!
+//! The heuristic plans the hand as rank groups:
+//! - **Cost:** each single, pair or triple left is one more turn to shed.
+//!   Aces and 2s count as lead-winners that offset a turn.
+//! - **Lead:** choose the play that leaves the cheapest hand. That prefers
+//!   five-card hands that clear several loose cards, and low groups over
+//!   high ones.
+//! - **Follow:** play only when it makes the hand cheaper, and hold 2s
+//!   back early.
+//! - **Endgame:** always go out when possible. When an opponent is about
+//!   to go out, play the strongest legal beat, and avoid leading a single
+//!   they could follow.
+//!
+//! Seat integration (host controls, service-driven pacing, UI) is a later
+//! slice of #1564.
+
+use dekki_rules_core::{Card, HandCards, Seat, Zone};
+
+use crate::combo::classify;
+use crate::engine::{Action, BigTwoState, SEATS};
+use crate::order::{card_key, rank_value, sort_cards};
+
+/// Rank value of an ace in Big Two order (3 is 0, 2 is 12).
+const ACE: u8 = 11;
+/// Rank value of a 2, the highest rank.
+const TWO: u8 = 12;
+/// A hand at or below this many cards may spend its 2s freely.
+const SPEND_TWOS_AT: usize = 6;
+/// An opponent at or below this many cards is about to go out.
+const THREAT_AT: u8 = 2;
+
+/// What one seat can see: its own hand and the public table.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatView {
+    /// The seat this view belongs to.
+    pub seat: Seat,
+    /// The seat's own hand, sorted ascending by Big Two order.
+    pub hand: Vec<Card>,
+    /// The combination to beat; empty on a fresh lead.
+    pub current_play: Vec<Card>,
+    /// The seat that played `current_play`, if any.
+    pub current_owner: Option<Seat>,
+    /// Cards left per seat, in seat order.
+    pub cards_left: [u8; SEATS as usize],
+    /// Seats that have finished, in finish order.
+    pub finish_order: Vec<Seat>,
+    /// Whether the next play must still contain 3♦.
+    pub opening_card_required: bool,
+}
+
+impl SeatView {
+    /// The view for `seat`: the public fields of [`BigTwoState::view`] and
+    /// the cards in `seat`'s own hand zone, nothing else.
+    #[must_use]
+    pub fn new(state: &BigTwoState, cards: &HandCards, seat: Seat) -> Self {
+        let public = state.view(cards, seat);
+        let mut hand = cards.cards_in(Zone::Hand(seat));
+        sort_cards(&mut hand);
+        Self {
+            seat,
+            hand,
+            current_play: public.current_play,
+            current_owner: public.current_owner,
+            cards_left: public.cards_left,
+            finish_order: public.finish_order,
+            opening_card_required: public.opening_card_required,
+        }
+    }
+
+    /// Whether the seat is leading (no combination to beat).
+    fn is_lead(&self) -> bool {
+        self.current_play.is_empty()
+    }
+
+    /// The fewest cards any other unfinished seat holds, if any.
+    fn closest_opponent(&self) -> Option<u8> {
+        (1..=SEATS)
+            .map(Seat)
+            .filter(|seat| *seat != self.seat && !self.finish_order.contains(seat))
+            .map(|seat| self.cards_left[usize::from(seat.0 - 1)])
+            .filter(|left| *left > 0)
+            .min()
+    }
+}
+
+/// The action the AI takes for `view`, chosen from `legal`. `None` only
+/// when `legal` is empty (not this seat's turn, or the hand is over).
+#[must_use]
+pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
+    let plays: Vec<&Vec<Card>> = legal
+        .iter()
+        .filter_map(|action| match action {
+            Action::Play(cards) => Some(cards),
+            Action::Pass => None,
+        })
+        .collect();
+    let can_pass = legal.iter().any(|action| matches!(action, Action::Pass));
+
+    // Going out ends the hand for this seat: always take it.
+    if let Some(out) = plays.iter().find(|cards| cards.len() == view.hand.len()) {
+        return Some(Action::Play((*out).clone()));
+    }
+
+    let threatened = view
+        .closest_opponent()
+        .is_some_and(|left| left <= THREAT_AT);
+    let chosen = if view.is_lead() {
+        best_lead(view, &plays, threatened)
+    } else {
+        best_follow(view, &plays, threatened)
+    };
+    match chosen {
+        Some(cards) => Some(Action::Play(cards.clone())),
+        None if can_pass => Some(Action::Pass),
+        // A lead has no pass; fall back to the cheapest legal play.
+        None => plays
+            .iter()
+            .min_by_key(|cards| strength(cards))
+            .map(|cards| Action::Play((*cards).clone())),
+    }
+}
+
+/// The lead that leaves the cheapest hand, low plays first on ties.
+fn best_lead<'a>(
+    view: &SeatView,
+    plays: &[&'a Vec<Card>],
+    threatened: bool,
+) -> Option<&'a Vec<Card>> {
+    let highest = view.hand.iter().copied().max_by_key(|card| card_key(*card));
+    plays.iter().copied().min_by_key(|cards| {
+        // A single led into a seat about to go out lets them out,
+        // unless it is the highest card in this hand.
+        let risky_single = threatened && cards.len() == 1 && Some(cards[0]) != highest;
+        (
+            risky_single,
+            hand_cost(&remaining(&view.hand, cards)),
+            strength(cards),
+        )
+    })
+}
+
+/// The follow worth making, or `None` to pass.
+fn best_follow<'a>(
+    view: &SeatView,
+    plays: &[&'a Vec<Card>],
+    threatened: bool,
+) -> Option<&'a Vec<Card>> {
+    if plays.is_empty() {
+        return None;
+    }
+    if threatened {
+        // Hold the lead away from a seat about to go out.
+        return plays.iter().copied().max_by_key(|cards| strength(cards));
+    }
+    let now = hand_cost(&view.hand);
+    let early = view.hand.len() > SPEND_TWOS_AT;
+    plays
+        .iter()
+        .copied()
+        .filter(|cards| !(early && cards.iter().any(|card| rank_value(card.rank()) == TWO)))
+        .map(|cards| (hand_cost(&remaining(&view.hand, cards)), cards))
+        .filter(|(cost, _)| *cost < now)
+        .min_by_key(|(cost, cards)| (*cost, strength(cards)))
+        .map(|(_, cards)| cards)
+}
+
+/// `hand` without the cards in `play`.
+fn remaining(hand: &[Card], play: &[Card]) -> Vec<Card> {
+    hand.iter()
+        .copied()
+        .filter(|card| !play.contains(card))
+        .collect()
+}
+
+/// How costly a hand is to shed: two points per rank group still to
+/// play (four of a rank is two pairs), less one per group of aces or 2s,
+/// which win leads back. Lower is better.
+fn hand_cost(hand: &[Card]) -> i32 {
+    let mut counts = [0u8; 13];
+    for card in hand {
+        counts[usize::from(rank_value(card.rank()))] += 1;
+    }
+    let mut cost = 0i32;
+    for (rank, count) in counts.iter().enumerate() {
+        let groups = match count {
+            0 => 0,
+            1..=3 => 1,
+            _ => 2,
+        };
+        cost += 2 * groups;
+        if groups > 0 && u8::try_from(rank).is_ok_and(|rank| rank >= ACE) {
+            cost -= groups;
+        }
+    }
+    cost
+}
+
+/// A total order on plays of the same size: category, then key, then the
+/// card keys, matching the engine's fallback order.
+fn strength(cards: &[Card]) -> (u8, u32, Vec<u8>) {
+    let (category, key) = classify(cards).map_or((0, 0), |combination| {
+        (combination.kind.category(), combination.key())
+    });
+    let mut keys: Vec<u8> = cards.iter().map(|card| card_key(*card)).collect();
+    keys.sort_unstable();
+    (category, key, keys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dekki_rules_core::{Rank, Suit};
+
+    fn card(rank: Rank, suit: Suit) -> Card {
+        Card::new(rank, suit)
+    }
+
+    fn view(hand: Vec<Card>, current_play: Vec<Card>, cards_left: [u8; 4]) -> SeatView {
+        let mut hand = hand;
+        sort_cards(&mut hand);
+        SeatView {
+            seat: Seat(1),
+            hand,
+            current_play,
+            current_owner: None,
+            cards_left,
+            finish_order: Vec::new(),
+            opening_card_required: false,
+        }
+    }
+
+    #[test]
+    fn no_legal_action_means_no_choice() {
+        let v = view(
+            vec![card(Rank::Three, Suit::Diamonds)],
+            Vec::new(),
+            [1, 5, 5, 5],
+        );
+        assert_eq!(choose_action(&v, &[]), None);
+    }
+
+    #[test]
+    fn goes_out_when_the_whole_hand_is_legal() {
+        let pair = vec![
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+        ];
+        let v = view(pair.clone(), Vec::new(), [2, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![pair[0]]),
+            Action::Play(vec![pair[1]]),
+            Action::Play(pair.clone()),
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(pair)));
+    }
+
+    #[test]
+    fn leads_a_straight_that_clears_loose_cards() {
+        let straight = vec![
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Seven, Suit::Spades),
+            card(Rank::Eight, Suit::Diamonds),
+        ];
+        let mut hand = straight.clone();
+        hand.push(card(Rank::King, Suit::Clubs));
+        let v = view(hand, Vec::new(), [6, 9, 9, 9]);
+        let mut legal: Vec<Action> = straight.iter().map(|c| Action::Play(vec![*c])).collect();
+        legal.push(Action::Play(vec![card(Rank::King, Suit::Clubs)]));
+        legal.push(Action::Play(straight.clone()));
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(straight)));
+    }
+
+    #[test]
+    fn keeps_a_pair_together_rather_than_breaking_it_to_follow() {
+        let hand = vec![
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Ten, Suit::Spades),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let v = view(hand, vec![card(Rank::Nine, Suit::Diamonds)], [7, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Ten, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Ten, Suit::Spades)]),
+            Action::Play(vec![card(Rank::Jack, Suit::Hearts)]),
+            Action::Play(vec![card(Rank::Queen, Suit::Diamonds)]),
+            Action::Pass,
+        ];
+        // The jack is a loose card; a ten would split the pair.
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Jack, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
+    fn holds_twos_back_early_and_passes() {
+        let hand = vec![
+            card(Rank::Two, Suit::Spades),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+        ];
+        let v = view(hand, vec![card(Rank::Ace, Suit::Spades)], [7, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
+    }
+
+    #[test]
+    fn plays_the_strongest_beat_against_a_seat_about_to_go_out() {
+        let hand = vec![
+            card(Rank::Two, Suit::Spades),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+        ];
+        let v = view(hand, vec![card(Rank::Eight, Suit::Spades)], [7, 1, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Nine, Suit::Diamonds)]),
+            Action::Play(vec![card(Rank::Ten, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Jack, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Two, Suit::Spades)]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Two, Suit::Spades)]))
+        );
+    }
+
+    #[test]
+    fn leads_a_pair_not_a_low_single_into_a_seat_with_one_card() {
+        let hand = vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::King, Suit::Diamonds),
+        ];
+        let v = view(hand, Vec::new(), [4, 1, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Four, Suit::Hearts)]),
+            Action::Play(vec![card(Rank::Nine, Suit::Clubs)]),
+            Action::Play(vec![card(Rank::Nine, Suit::Spades)]),
+            Action::Play(vec![card(Rank::King, Suit::Diamonds)]),
+            Action::Play(vec![
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Spades),
+            ]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Spades)
+            ]))
+        );
+    }
+
+    #[test]
+    fn hand_cost_counts_rank_groups_and_credits_high_cards() {
+        assert_eq!(hand_cost(&[]), 0);
+        assert_eq!(hand_cost(&[card(Rank::Four, Suit::Hearts)]), 2);
+        assert_eq!(
+            hand_cost(&[
+                card(Rank::Four, Suit::Hearts),
+                card(Rank::Four, Suit::Clubs)
+            ]),
+            2
+        );
+        assert_eq!(hand_cost(&[card(Rank::Two, Suit::Hearts)]), 1);
+        assert_eq!(hand_cost(&[card(Rank::Ace, Suit::Hearts)]), 1);
+        let quads: Vec<Card> = Suit::ALL.iter().map(|s| card(Rank::Six, *s)).collect();
+        assert_eq!(hand_cost(&quads), 4);
+    }
+}

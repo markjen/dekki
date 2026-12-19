@@ -16,6 +16,9 @@
 //!   later hands are led by the previous hand's 1st-place finisher
 //!   (owner decision #158, confirmed 2026-11-29), and the standings
 //!   count hand wins.
+//! * [`ai`] — the computer player strategy (#1564): [`choose_action`]
+//!   picks one of the legal actions from a [`SeatView`], which holds only
+//!   what that seat could see.
 //!
 //! The module does no I/O and reads no clock. The table (`dekki-table`, #64)
 //! drives it and commits each transition atomically.
@@ -29,12 +32,14 @@
 //! from [`BigTwoRun::start_hand`] and folding the completed hand back
 //! with [`BigTwoRun::finish_hand`].
 
+mod ai;
 mod combo;
 mod engine;
 mod grouping;
 mod order;
 mod run;
 
+pub use ai::{SeatView, choose_action};
 pub use combo::{Combination, CombinationKind, beats, classify, classify_kind, classify_selection};
 pub use engine::{
     Action, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, BigTwoViewData, Event, HAND_SIZE,
