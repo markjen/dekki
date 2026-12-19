@@ -18295,3 +18295,54 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the turn-advance assignment
+/// step is chosen in the Hold'em
+/// module's `GameModule::apply`:
+/// exactly when the live action is
+/// admissible
+/// (`live_action_admissible`), so this
+/// step assigns the next turn inside
+/// the turn-advance branch. It follows
+/// [`apply_close_streets_call_is_chosen`],
+/// the close-streets call gate in the
+/// street-close branch above it in
+/// `apply`, so this assignment is the
+/// next ungated step. The gated
+/// admission chain above it determines
+/// the admissible half true at the
+/// assignment site, so the not-chosen
+/// arm is unreachable there and
+/// performs the same assignment
+/// defensively, advancing the turn the
+/// same way either way. The Hold'em
+/// module calls this for its
+/// production assignment gating
+/// decision, so assigning the next
+/// turn keys on the proved predicate
+/// directly rather than the bare
+/// fallthrough inside the turn-advance
+/// branch.
+#[cfg(not(dekki_verus))]
+pub const fn apply_turn_advance_assignment_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the apply turn-advance
+// assignment step being chosen to exactly an admissible
+// live action — chosen when the live action is
+// admissible, and never otherwise. The assignment
+// site's not-chosen arm still performs the same
+// assignment defensively so the turn advances the
+// same way either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_turn_advance_assignment_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}

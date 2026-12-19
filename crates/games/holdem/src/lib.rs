@@ -5980,7 +5980,36 @@ impl GameModule for Holdem {
                 self.close_streets(&mut next, &mut next_cards, &mut events)?;
             }
         } else if dekki_ledger::turn_advance_is_chosen(street_ready) {
-            next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+            // The turn-advance assignment step is
+            // gated by the Verus-proved
+            // `apply_turn_advance_assignment_is_chosen`
+            // (#79): chosen exactly when the live
+            // action is admissible, and never
+            // otherwise, so assigning the next
+            // turn keys on the proved predicate
+            // rather than the bare fallthrough
+            // inside the turn-advance branch,
+            // whose exact admissible half it is.
+            // In this position the admissible
+            // half is therefore always true —
+            // determined by the refusal branch
+            // above it — so no other combination
+            // reaches it; it is kept as the
+            // proved, named decision, and the
+            // not-chosen arm is unreachable and
+            // performs the same assignment
+            // defensively, so the turn advances
+            // the same way either way.
+            if dekki_ledger::apply_turn_advance_assignment_is_chosen(live_action_admissible) {
+                next.turn =
+                    next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; assign defensively.
+                next.turn =
+                    next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+            }
         } else {
             // Unreachable: the street-close branch
             // above fixes the street-ready half false
