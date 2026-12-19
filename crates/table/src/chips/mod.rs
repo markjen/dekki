@@ -505,7 +505,10 @@ mod tests {
             })
             .unwrap();
         table
-            .apply(LifecycleAction::BeginHand { actor: MemberId(1) })
+            .apply(LifecycleAction::BeginHand {
+                actor: MemberId(1),
+                computers: 0,
+            })
             .unwrap()
     }
 

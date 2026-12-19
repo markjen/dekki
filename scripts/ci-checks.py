@@ -96,7 +96,12 @@ MODEL_STATE_BUDGET = {
     # three commits, 208 distinct states locally; 2,000 leaves headroom for
     # a third instance.
     "TableActivity": 2_000,
-    "TableLifecycle": 200_000,
+    # TableLifecycle grew from 158,704 to 238,088 distinct states when a
+    # hand start began carrying its computer-seat count (#1582,
+    # MaxComputers = 1): every drafted begin request now exists with and
+    # without a computer seat. 300,000 leaves headroom for one more
+    # request field.
+    "TableLifecycle": 300_000,
     # The leader rail move (`rail` request kind, #73 slice 2) added a third
     # host command alongside move/start: 374,056 distinct states locally.
     # The 500,000 budget leaves headroom for one more seat or player.

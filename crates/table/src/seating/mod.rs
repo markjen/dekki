@@ -189,6 +189,13 @@ impl Seating {
         self.computers.contains(&seat)
     }
 
+    /// How many seats hold computer players: the count a hand start
+    /// passes to the lifecycle (#1582).
+    #[must_use]
+    pub fn computer_count(&self) -> u8 {
+        u8::try_from(self.computers.len()).unwrap_or(u8::MAX)
+    }
+
     /// The one-based seat numbers held by computer players, in order.
     pub fn computer_seats(&self) -> impl Iterator<Item = u8> + '_ {
         self.computers.iter().copied()
@@ -346,7 +353,10 @@ impl Seating {
         actor: MemberId,
     ) -> Result<TableLifecycle, SeatingError> {
         self.check_begin_hand(table, actor)?;
-        Ok(table.apply(LifecycleAction::BeginHand { actor })?)
+        Ok(table.apply(LifecycleAction::BeginHand {
+            actor,
+            computers: self.computer_count(),
+        })?)
     }
 
     /// The seat-map half of [`Self::begin_hand`]: the start preconditions
