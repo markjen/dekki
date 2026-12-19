@@ -4868,14 +4868,51 @@ impl GameModule for Holdem {
             // here.
             debug_assert!(false, "configured deal refusal branch choice fell through");
         }
+        // The button-draw step is gated by the
+        // Verus-proved
+        // `deal_with_stacks_button_draw_is_chosen`
+        // (#79): chosen exactly when the
+        // configured deal is admissible, and
+        // never otherwise, so drawing the
+        // button seat among the eligible seats
+        // keys on the proved predicate rather
+        // than the bare
+        // configured-deal-admissible half,
+        // whose exact value it is. The
+        // configured-deal refusal branch above
+        // returns for an inadmissible
+        // configured deal, so that half is
+        // necessarily true here and the drawing
+        // decision is unchanged. The gate's
+        // not-chosen arm is unreachable here
+        // and draws the button defensively, so
+        // exactly one entropy draw happens
+        // either way.
         // A missing draw falls back through the
         // Verus-proved `drawn_offset_or_first` (#79) to
         // offset zero, the first eligible seat.
-        let button = eligible[usize::try_from(dekki_ledger::drawn_offset_or_first(uniform_below(
-            entropy,
-            count_u64(eligible.len()),
-        )))
-        .unwrap_or(0)];
+        let button =
+            if dekki_ledger::deal_with_stacks_button_draw_is_chosen(configured_deal_admissible) {
+                eligible[usize::try_from(dekki_ledger::drawn_offset_or_first(uniform_below(
+                    entropy,
+                    count_u64(eligible.len()),
+                )))
+                .unwrap_or(0)]
+            } else {
+                // Unreachable: the configured-deal
+                // refusal branch above returns for
+                // an inadmissible configured deal.
+                debug_assert!(
+                    false,
+                    "deal-with-stacks button-draw gate fell through: \
+                     configured_deal_admissible={configured_deal_admissible}"
+                );
+                eligible[usize::try_from(dekki_ledger::drawn_offset_or_first(uniform_below(
+                    entropy,
+                    count_u64(eligible.len()),
+                )))
+                .unwrap_or(0)]
+            };
         self.deal_with_button(config, seats, button, stacks, entropy)
     }
 
