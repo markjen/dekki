@@ -19,7 +19,8 @@
 //! - [`view`](crate::view): the per-viewer projection (the Hearts half of #55).
 //! - [`matchplay`](crate::matchplay): match orchestration across hands.
 //! - [`ai`](crate::ai): the computer player — a pure strategy over one
-//!   seat's view (#1563, first slice; not yet wired into seats).
+//!   seat's view, plus the `computer_action` driver entry point the
+//!   service will call for a computer seat (#1563).
 //!
 //! # Example
 //!
@@ -42,7 +43,7 @@ mod scoring;
 mod state;
 mod view;
 
-pub use ai::{SeatView, choose_action};
+pub use ai::{SeatView, choose_action, computer_action};
 pub use engine::Hearts;
 pub use legality::{card_legality, is_legal_play, legal_plays, play_reason};
 pub use matchplay::HeartsMatch;

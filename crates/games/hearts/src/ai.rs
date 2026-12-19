@@ -1,11 +1,19 @@
 //! The Hearts computer player: a pure strategy over one seat's view.
 //!
-//! This is the first slice of #1563. It adds no state, transition, or
-//! rule: [`choose_action`] picks one element of the legal actions it is
-//! handed, so every AI pass and play is legal under the pinned variant
-//! by construction, including the first-trick and hearts-breaking
-//! restrictions. Seat integration (host controls, move driving, pacing)
-//! and the app UI land in later slices; nothing calls this yet.
+//! The first slice of #1563 added the pure strategy: [`choose_action`]
+//! picks one element of the legal actions it is handed, so every AI pass
+//! and play is legal under the pinned variant by construction, including
+//! the first-trick and hearts-breaking restrictions. It adds no state,
+//! transition, or rule.
+//!
+//! The seat-integration slice adds the driver entry point the service
+//! will call: [`computer_action`] returns the acting computer seat's
+//! action (or `None` when a human is to act), building its view with
+//! [`SeatView::from_hand`], which derives the completed-trick history
+//! from the durable hand state alone — the flow retains no event log,
+//! so a driver restarting mid-hand must not need one. Host controls
+//! landed generically in the table seating; service pacing/scheduling
+//! and the app UI are later slices.
 //!
 //! [`SeatView`] is everything a human in that seat could see: their own
 //! hand, the cards already played this hand (completed tricks are
@@ -40,9 +48,10 @@
 //!   taken every point itself and still holds the high cards to keep
 //!   winning, it plays to take the rest.
 
-use dekki_rules_core::{Card, HandCards, Rank, Seat, Suit, Zone};
+use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
 
-use crate::rules::{PassDirection, QUEEN_OF_SPADES, points, seat_index};
+use crate::engine::Hearts;
+use crate::rules::{PassDirection, QUEEN_OF_SPADES, index_seat, points, seat_index};
 use crate::scoring::taken_points;
 use crate::state::{Action, Phase, State};
 
@@ -114,6 +123,25 @@ impl SeatView {
             match_scores: state.match_scores,
             target_score: state.target_score,
         }
+    }
+
+    /// Project `state` and `cards` for `seat`, deriving the completed
+    /// tricks from the state itself instead of a caller-tracked event
+    /// history. This is the constructor a seat driver uses: the durable
+    /// flow state retains no event log, so the view must be rebuildable
+    /// after a restart mid-hand.
+    ///
+    /// The derivation is exact, not an approximation. `State::taken`
+    /// holds each won trick's four cards in play order under its
+    /// winner; the winning card (highest of the led suit) sits at the
+    /// winner's position in that order, and seats act clockwise, so
+    /// every card's player is recovered. Trick order across different
+    /// winners is the one thing not retained, and nothing in the
+    /// strategy depends on it: `seen` is a membership test and
+    /// known-void detection reads one trick at a time.
+    #[must_use]
+    pub fn from_hand(state: &State, cards: &HandCards, seat: Seat) -> Self {
+        Self::from_state(state, cards, seat, &completed_tricks(state))
     }
 
     /// Whether `card` has already been played this hand (completed
@@ -480,6 +508,60 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
         }
     }
     score
+}
+
+/// The completed tricks of `state` as `(seat, card)` in play order
+/// within each trick, recovered from `State::taken` (see
+/// [`SeatView::from_hand`] for why the recovery is exact). Tricks won
+/// by the same seat keep their chronological order; tricks are grouped
+/// by winner, so the order across winners is not chronological.
+fn completed_tricks(state: &State) -> Vec<(Seat, Card)> {
+    let mut played = Vec::new();
+    for (winner_index, taken) in state.taken.iter().enumerate() {
+        for trick in taken.chunks(4) {
+            if trick.len() < 4 {
+                break;
+            }
+            let led = trick[0].suit();
+            // The winner played the highest card of the led suit; its
+            // position in play order fixes the leader, and seats act
+            // clockwise from there.
+            let winner_position = trick
+                .iter()
+                .enumerate()
+                .filter(|(_, card)| card.suit() == led)
+                .max_by_key(|(_, card)| rank_value(**card))
+                .map_or(0, |(position, _)| position);
+            let leader_index = (winner_index + 4 - winner_position) % 4;
+            for (offset, card) in trick.iter().enumerate() {
+                played.push((index_seat((leader_index + offset) % 4), *card));
+            }
+        }
+    }
+    played
+}
+
+/// The computer seat to act now and its action, or `None` when the
+/// acting seat is not in `computer_seats`, the hand is complete, or
+/// the acting seat has no legal action. This is the entry point the
+/// service driver calls on a computer seat's turn (after its pacing
+/// delay, through the turn-token path, per `spec/ComputerSeats.tla`);
+/// the caller applies the action through the same path as a human
+/// move, so it is a real move with public card events, not a timeout
+/// fallback. Pure and deterministic, and the view it decides from
+/// contains only what that seat could see.
+#[must_use]
+pub fn computer_action(
+    state: &State,
+    cards: &HandCards,
+    computer_seats: &[Seat],
+) -> Option<(Seat, Action)> {
+    if state.phase == Phase::Complete || !computer_seats.contains(&state.turn) {
+        return None;
+    }
+    let legal = Hearts.legal_actions(state, cards, state.turn);
+    let view = SeatView::from_hand(state, cards, state.turn);
+    choose_action(&view, &legal).map(|action| (state.turn, action))
 }
 
 /// Choose this seat's action from `legal`, the legal actions for the
