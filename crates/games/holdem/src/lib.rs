@@ -4166,13 +4166,44 @@ impl Holdem {
                 dekki_ledger::contender_listing_absent_is_chosen(state.folded[State::idx(*seat)])
             })
             .collect();
-        let pot_list = pots::decompose(
-            &contributions,
-            &folded,
-            &result.ranks,
-            state.button,
-            state.seats(),
-        )?;
+        // The pot-decomposition step is gated by the
+        // Verus-proved
+        // `showdown_pot_decomposition_is_chosen` (#79):
+        // chosen exactly when the board is complete,
+        // and never otherwise, so decomposing the
+        // listed contributions into main and side pots
+        // keys on the proved predicate rather than the
+        // bare board-complete half, whose exact value
+        // it is. The board-refusal branch above returns
+        // for an incomplete board, so that half is
+        // necessarily true here and the decomposition
+        // decision is unchanged. The gate's not-chosen
+        // arm is unreachable here and decomposes
+        // defensively.
+        let pot_list = if dekki_ledger::showdown_pot_decomposition_is_chosen(board_complete) {
+            pots::decompose(
+                &contributions,
+                &folded,
+                &result.ranks,
+                state.button,
+                state.seats(),
+            )?
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "pot-decomposition gate fell through: \
+                 board_complete={board_complete}"
+            );
+            pots::decompose(
+                &contributions,
+                &folded,
+                &result.ranks,
+                state.button,
+                state.seats(),
+            )?
+        };
         let awards = pots::credits(&pot_list)?;
         for (seat, amount) in &awards {
             let i = State::idx(*seat);
