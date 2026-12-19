@@ -551,5 +551,49 @@ void main() {
       );
       expect(bigtwoPassedLine(session, BigTwoView()), isNull);
     });
+
+    test('computer seats are named as computer players in game', () {
+      // #1564: a solo human against three computers. Computer seats
+      // hold no member, so the centre lines name them
+      // `Seat N · Computer`, matching the lobby marking, instead of
+      // the empty-seat `Seat N`.
+      final session = SessionView(
+        viewerMemberId: 'rowan',
+        members: [
+          MemberView(memberId: 'rowan', displayName: 'Rowan', seatNumber: 1),
+        ],
+        computerSeats: [2, 3, 4],
+      );
+      expect(bigtwoIsComputerSeat(session, 0), isFalse);
+      expect(bigtwoIsComputerSeat(session, 1), isTrue);
+      expect(bigtwoSeatName(session, 0), 'You');
+      expect(bigtwoSeatName(session, 1), 'Seat 2 · Computer');
+      expect(bigtwoSeatName(session, 3), 'Seat 4 · Computer');
+      expect(bigtwoPossessive(session, 1), "the computer in seat 2's");
+      expect(
+        bigtwoPassedLine(session, BigTwoView(passedSeats: [1])),
+        'Seat 2 · Computer passed',
+      );
+      expect(
+        bigtwoPassedLine(session, BigTwoView(passedSeats: [1, 2])),
+        'Seat 2 · Computer and Seat 3 · Computer passed',
+      );
+
+      // A member seated at the same number wins over a stale
+      // computer-seat entry, as in the lobby; a seat with neither a
+      // member nor a computer stays the empty `Seat N`.
+      final stale = SessionView(
+        viewerMemberId: 'rowan',
+        members: [
+          MemberView(memberId: 'rowan', displayName: 'Rowan', seatNumber: 1),
+          MemberView(memberId: 'sam', displayName: 'Sam', seatNumber: 2),
+        ],
+        computerSeats: [2],
+      );
+      expect(bigtwoIsComputerSeat(stale, 1), isFalse);
+      expect(bigtwoSeatName(stale, 1), 'Sam');
+      expect(bigtwoSeatName(stale, 2), 'Seat 3');
+      expect(bigtwoPossessive(stale, 2), 'their');
+    });
   });
 }

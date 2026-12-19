@@ -90,7 +90,11 @@ class DekkiSeat extends StatelessWidget {
     if (spokenStatus != null) {
       parts.add(spokenStatus);
     }
-    if (status != SeatStatus.folded) {
+    // A zero count means the caller carries no count for this seat
+    // (the table screen, and computer seats with no member, #1564),
+    // not that the seat holds no cards: omit it rather than
+    // announcing a false "0 cards".
+    if (status != SeatStatus.folded && cardCount > 0) {
       parts.add('$cardCount ${cardCount == 1 ? 'card' : 'cards'}');
     }
     if (betAmount != null) {
