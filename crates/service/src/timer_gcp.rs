@@ -55,6 +55,18 @@
 //! can be added when presence timeouts are modelled, without changing
 //! the callback path.
 //!
+//! Computer-seat moves (#1564, `spec/ComputerSeats.tla` `ComputerMove`)
+//! ride the same callback as a second kind, `"computer-move"`:
+//! [`CloudTasksTimerScheduler::schedule_computer_move`] creates one
+//! deterministically named task due a pacing delay after the computer
+//! turn starts, and delivery runs [`execute_computer_move`], which
+//! re-reads the head and applies [`TableCommand::ComputerAct`] under
+//! [`system_principal`] only while that exact computer turn (hand and
+//! token, authority epoch) is still live and due. Early, stale and
+//! duplicate deliveries commit nothing. Nothing schedules a computer
+//! move yet: the call site after each commit lands in the next slice,
+//! so this path is live but inert until then.
+//!
 //! [`TimerScheduler`]: dekki_table::timer::TimerScheduler
 //! [`process_timeout`]: dekki_table::timer::process_timeout
 //! [`TimeoutMachine`]: dekki_table::timer::TimeoutMachine
@@ -79,7 +91,7 @@ use dekki_store::{MAX_CONFLICT_RETRIES, Store, StoreError, TableId};
 use dekki_table::{
     command::{
         CommandError, Commit, Context, Decision, Machine, PayloadDigest, Receipt, ReceiptKey,
-        RequestId,
+        Request, RequestId, process,
     },
     timer::{TimeoutMachine, TimerScheduler, TurnDeadline, process_timeout},
 };
@@ -93,7 +105,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     Service,
     jwks_refresh::{JwksRefresher, RefreshableKeys},
-    machine::{SessionState, TableCommand, TableEvent, TableMachine},
+    machine::{ComputerTurn, SessionState, TableCommand, TableEvent, TableMachine},
 };
 
 /// The timer callback path on the table service. The full URL is
@@ -105,6 +117,14 @@ pub const TIMER_CALLBACK_PATH: &str = "/internal/timers/deliver";
 
 /// The payload kind for a turn deadline. Presence kinds join later.
 pub const TIMER_PAYLOAD_KIND: &str = "turn-deadline";
+
+/// The payload kind for a paced computer-seat move (#1564).
+pub const COMPUTER_MOVE_PAYLOAD_KIND: &str = "computer-move";
+
+/// Default pacing delay before a computer seat moves, so humans can
+/// follow each play (`spec/ComputerSeats.tla` `ComputerMovesPaced`).
+/// The scheduling call site may pass a different pace.
+pub const COMPUTER_MOVE_PACE_MS: u64 = 900;
 
 /// Current payload version.
 pub const TIMER_PAYLOAD_VERSION: u32 = 1;
@@ -186,7 +206,8 @@ pub enum TimerConfigError {
 
 /// The JSON body a timer task delivers to the callback.
 ///
-/// `hand_id` is a decimal string: JSON numbers cannot hold a `u128`.
+/// `hand_id` is a decimal string for a turn deadline (JSON numbers
+/// cannot hold a `u128`) and the hand's string ID for a computer move.
 /// `request_id` is a UUID string, the same form `ApplyCommand` uses.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TimerPayload {
@@ -214,7 +235,8 @@ pub enum TimerPayloadError {
     /// `v` is not [`TIMER_PAYLOAD_VERSION`].
     #[error("unsupported timer payload version: {0}")]
     Version(u32),
-    /// `kind` is not [`TIMER_PAYLOAD_KIND`].
+    /// `kind` is neither [`TIMER_PAYLOAD_KIND`] nor
+    /// [`COMPUTER_MOVE_PAYLOAD_KIND`], or does not match the reader.
     #[error("unsupported timer payload kind: {0}")]
     Kind(String),
     /// `request_id` is not a UUID.
@@ -226,6 +248,27 @@ pub enum TimerPayloadError {
     /// `token` is 0 (a real turn token is never 0).
     #[error("invalid timer payload token")]
     Token,
+    /// A computer-move `hand_id` is empty.
+    #[error("invalid timer payload hand_id")]
+    EmptyHandId,
+}
+
+/// One delivered computer-move payload, checked: the turn the delivery
+/// may advance, and the earliest time it may do so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputerMoveDelivery {
+    /// The system command receipt key's request ID, derived
+    /// deterministically from the turn (see
+    /// [`computer_move_request_id`]).
+    pub request_id: RequestId,
+    /// The authority epoch at scheduling time.
+    pub authority_epoch: u64,
+    /// The hand the computer seat is to move in.
+    pub hand_id: String,
+    /// The turn token the delivery must still find live.
+    pub token: u64,
+    /// Earliest delivery time, in Unix milliseconds.
+    pub due_at_ms: u64,
 }
 
 impl TimerPayload {
@@ -272,6 +315,147 @@ impl TimerPayload {
             due_at_ms: self.due_at_ms,
         })
     }
+
+    /// Build the payload for one paced computer move (#1564). The
+    /// request ID is derived from the turn, so rescheduling the same
+    /// computer turn derives the same payload identity and a duplicate
+    /// delivery replays or finds the turn already moved.
+    #[must_use]
+    pub fn from_computer_move(
+        table: &TableId,
+        turn: &ComputerTurn,
+        authority_epoch: u64,
+        due_at_ms: u64,
+    ) -> Self {
+        Self {
+            v: TIMER_PAYLOAD_VERSION,
+            kind: COMPUTER_MOVE_PAYLOAD_KIND.to_owned(),
+            table: table.0.clone(),
+            request_id: uuid_string(computer_move_request_id(
+                table,
+                &turn.hand_id,
+                turn.token,
+                authority_epoch,
+            )),
+            authority_epoch,
+            hand_id: turn.hand_id.clone(),
+            token: turn.token,
+            due_at_ms,
+        }
+    }
+
+    /// Recover the computer-move delivery, checking version, kind and
+    /// every field.
+    ///
+    /// # Errors
+    ///
+    /// [`TimerPayloadError`] for the first field that does not check out.
+    pub fn to_computer_move(&self) -> Result<ComputerMoveDelivery, TimerPayloadError> {
+        if self.v != TIMER_PAYLOAD_VERSION {
+            return Err(TimerPayloadError::Version(self.v));
+        }
+        if self.kind != COMPUTER_MOVE_PAYLOAD_KIND {
+            return Err(TimerPayloadError::Kind(self.kind.clone()));
+        }
+        let request_id = parse_request_id(&self.request_id).ok_or(TimerPayloadError::RequestId)?;
+        if self.hand_id.is_empty() {
+            return Err(TimerPayloadError::EmptyHandId);
+        }
+        if self.token == 0 {
+            return Err(TimerPayloadError::Token);
+        }
+        Ok(ComputerMoveDelivery {
+            request_id,
+            authority_epoch: self.authority_epoch,
+            hand_id: self.hand_id.clone(),
+            token: self.token,
+            due_at_ms: self.due_at_ms,
+        })
+    }
+}
+
+/// Hash the fields that identify one computer turn. Shared by the
+/// deterministic request and task IDs, under different domain labels.
+fn computer_turn_digest(
+    label: &[u8],
+    table: &TableId,
+    hand_id: &str,
+    token: u64,
+    authority_epoch: u64,
+) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(label);
+    hasher.update([0]);
+    hasher.update(table.0.as_bytes());
+    hasher.update([0]);
+    hasher.update(authority_epoch.to_be_bytes());
+    hasher.update(hand_id.as_bytes());
+    hasher.update([0]);
+    hasher.update(token.to_be_bytes());
+    hasher.finalize().into()
+}
+
+/// The deterministic request ID for one computer turn: rescheduling or
+/// redelivering the same turn reuses it, so the receipt rules admit at
+/// most one computer move per turn token.
+#[must_use]
+pub fn computer_move_request_id(
+    table: &TableId,
+    hand_id: &str,
+    token: u64,
+    authority_epoch: u64,
+) -> RequestId {
+    let digest = computer_turn_digest(
+        b"dekki:computer-move-request:v1",
+        table,
+        hand_id,
+        token,
+        authority_epoch,
+    );
+    RequestId(u128::from_be_bytes(
+        digest[..16].try_into().expect("16 digest bytes"),
+    ))
+}
+
+/// The deterministic task ID for one computer turn: `dekki-computer-`
+/// plus the first 32 hex chars of the turn hash. The due time is not
+/// hashed, so rescheduling the same turn dedupes to the first task
+/// (and its pacing) instead of queueing a second delivery.
+#[must_use]
+pub fn computer_move_task_id(
+    table: &TableId,
+    hand_id: &str,
+    token: u64,
+    authority_epoch: u64,
+) -> String {
+    let digest = computer_turn_digest(
+        b"dekki:computer-move-task:v1",
+        table,
+        hand_id,
+        token,
+        authority_epoch,
+    );
+    let mut id = String::from("dekki-computer-");
+    for byte in digest.iter().take(16) {
+        id.push_str(&format!("{byte:02x}"));
+    }
+    id
+}
+
+/// The full task resource name for one computer turn.
+#[must_use]
+pub fn computer_move_task_name(
+    config: &TimerConfig,
+    table: &TableId,
+    hand_id: &str,
+    token: u64,
+    authority_epoch: u64,
+) -> String {
+    format!(
+        "{}/tasks/{}",
+        config.parent(),
+        computer_move_task_id(table, hand_id, token, authority_epoch)
+    )
 }
 
 /// A request ID as a hyphenated UUID string.
@@ -430,11 +614,47 @@ impl CloudTask {
         deadline: &TurnDeadline,
     ) -> Result<Self, SchedulerError> {
         let payload = TimerPayload::from_deadline(table, deadline);
+        Self::for_payload(
+            config,
+            task_name_for(config, table, deadline),
+            deadline.due_at_ms,
+            &payload,
+        )
+    }
+
+    /// Build the create-task request for one paced computer move
+    /// (#1564), due at `due_at_ms`.
+    ///
+    /// # Errors
+    ///
+    /// [`SchedulerError::Encode`] if the payload cannot be encoded.
+    pub fn for_computer_move(
+        config: &TimerConfig,
+        table: &TableId,
+        turn: &ComputerTurn,
+        authority_epoch: u64,
+        due_at_ms: u64,
+    ) -> Result<Self, SchedulerError> {
+        let payload = TimerPayload::from_computer_move(table, turn, authority_epoch, due_at_ms);
+        Self::for_payload(
+            config,
+            computer_move_task_name(config, table, &turn.hand_id, turn.token, authority_epoch),
+            due_at_ms,
+            &payload,
+        )
+    }
+
+    fn for_payload(
+        config: &TimerConfig,
+        name: String,
+        due_at_ms: u64,
+        payload: &TimerPayload,
+    ) -> Result<Self, SchedulerError> {
         let body_json =
-            serde_json::to_vec(&payload).map_err(|e| SchedulerError::Encode(e.to_string()))?;
+            serde_json::to_vec(payload).map_err(|e| SchedulerError::Encode(e.to_string()))?;
         Ok(Self {
-            name: task_name_for(config, table, deadline),
-            schedule_time: rfc3339_from_ms(deadline.due_at_ms),
+            name,
+            schedule_time: rfc3339_from_ms(due_at_ms),
             http_request: CloudTaskHttpRequest {
                 http_method: "POST",
                 url: config.callback_url.clone(),
@@ -616,6 +836,36 @@ impl<T> CloudTasksTimerScheduler<T> {
     #[must_use]
     pub const fn new(config: TimerConfig, transport: T) -> Self {
         Self { config, transport }
+    }
+}
+
+impl<T: TaskTransport> CloudTasksTimerScheduler<T> {
+    /// Schedule one paced computer move (#1564): a deterministically
+    /// named task due `pace_ms` after `now_ms`, delivering `turn` to
+    /// the authenticated callback. Scheduling the same turn twice is a
+    /// no-op success (the second create answers `ALREADY_EXISTS`), so
+    /// the first pacing stands.
+    ///
+    /// Performs a blocking HTTPS call with the REST transport; call it
+    /// from `spawn_blocking` or another non-async context.
+    ///
+    /// # Errors
+    ///
+    /// [`SchedulerError`] when the task cannot be built or created.
+    pub fn schedule_computer_move(
+        &mut self,
+        table: &TableId,
+        turn: &ComputerTurn,
+        authority_epoch: u64,
+        now_ms: u64,
+        pace_ms: u64,
+    ) -> Result<(), SchedulerError> {
+        let due_at_ms = now_ms.saturating_add(pace_ms);
+        let task =
+            CloudTask::for_computer_move(&self.config, table, turn, authority_epoch, due_at_ms)?;
+        match self.transport.create_task(&task)? {
+            TaskCreated::Created | TaskCreated::AlreadyExists => Ok(()),
+        }
     }
 }
 
@@ -987,6 +1237,104 @@ where
     Err(StoreError::Conflict)
 }
 
+/// What one computer-move delivery did: the same outcomes as a timer
+/// delivery.
+pub type ComputerMoveOutcome =
+    TimeoutOutcome<SessionState, TableEvent, Principal, crate::machine::TableError>;
+
+/// Run one computer-move delivery against the store (#1564,
+/// `spec/ComputerSeats.tla` `ComputerMove`). Re-reads the head on
+/// every attempt and applies [`TableCommand::ComputerAct`] under
+/// [`system_principal`] through [`process`], with the payload token as
+/// the expected turn token and the deterministic request ID as the
+/// receipt key, only while all of these hold:
+///
+/// * the pacing due time has passed (`ctx.now_ms >= due_at_ms`) —
+///   an early delivery never moves a computer seat unpaced;
+/// * the head is still at the scheduled authority epoch;
+/// * the live computer turn is exactly the payload's hand and token.
+///
+/// Otherwise nothing is written ([`TimeoutOutcome::NoAction`]), so a
+/// stale, early or duplicate delivery has no effect and Cloud Tasks
+/// need not retry it. A version conflict re-reads and re-gates, so
+/// two racing deliveries admit at most one move per token.
+///
+/// # Errors
+///
+/// [`StoreError::NotFound`] for an unknown table,
+/// [`StoreError::Conflict`] after [`MAX_CONFLICT_RETRIES`] contended
+/// attempts, or [`StoreError::Unavailable`] when the outcome is
+/// unknown (the delivery retries with the same payload).
+pub fn execute_computer_move<St>(
+    store: &St,
+    machine: &TableMachine,
+    table: &TableId,
+    delivery: &ComputerMoveDelivery,
+    ctx: &Context,
+) -> Result<ComputerMoveOutcome, StoreError>
+where
+    St: Store<SessionState, TableEvent, Principal>,
+{
+    if ctx.now_ms < delivery.due_at_ms {
+        return Ok(TimeoutOutcome::NoAction);
+    }
+    let system = system_principal();
+    for _ in 0..=MAX_CONFLICT_RETRIES {
+        let head = store.head(table)?;
+        if head.authority_epoch != delivery.authority_epoch {
+            return Ok(TimeoutOutcome::NoAction);
+        }
+        let live = machine.computer_turn(&head.state);
+        if live
+            .as_ref()
+            .is_none_or(|turn| turn.hand_id != delivery.hand_id || turn.token != delivery.token)
+        {
+            return Ok(TimeoutOutcome::NoAction);
+        }
+        let existing = store.receipt(
+            table,
+            &ReceiptKey {
+                principal: system.clone(),
+                request_id: delivery.request_id,
+            },
+        )?;
+        let request = Request {
+            key: ReceiptKey {
+                principal: system.clone(),
+                request_id: delivery.request_id,
+            },
+            digest: computer_act_digest(&delivery.hand_id),
+            expected_version: head.version,
+            expected_turn_token: delivery.token,
+            authority_epoch: delivery.authority_epoch,
+            command: TableCommand::ComputerAct {
+                hand_id: delivery.hand_id.clone(),
+            },
+        };
+        match process(machine, &head, existing.as_ref(), &request, ctx) {
+            Decision::Replay(receipt) => return Ok(TimeoutOutcome::Replayed(receipt)),
+            Decision::Refused(error) => return Ok(TimeoutOutcome::Refused(error)),
+            Decision::Commit(commit) => match store.commit(table, head.version, &commit) {
+                Ok(()) => return Ok(TimeoutOutcome::Committed(commit)),
+                Err(StoreError::Conflict) => {}
+                Err(other) => return Err(other),
+            },
+        }
+    }
+    Err(StoreError::Conflict)
+}
+
+/// The receipt digest for a computer move: the command is fully named
+/// by its hand (the move itself is chosen inside the machine), so the
+/// digest binds exactly that.
+fn computer_act_digest(hand_id: &str) -> PayloadDigest {
+    let mut hasher = Sha256::new();
+    hasher.update(b"dekki:computer-act:v1");
+    hasher.update([0]);
+    hasher.update(hand_id.as_bytes());
+    PayloadDigest(hasher.finalize().into())
+}
+
 // --------------------------------------------------------------- callback
 
 /// State for the timer callback route: the table service (for its
@@ -1010,6 +1358,8 @@ impl<St, V> Clone for TimerCallback<St, V> {
 }
 
 /// The timer callback router: `POST /internal/timers/deliver`.
+///
+/// Turn-deadline and computer-move (#1564) payloads both deliver here.
 ///
 /// The route is NOT part of the Connect API and carries no CORS
 /// layer: only Cloud Tasks calls it, with an OIDC bearer token.
@@ -1109,7 +1459,19 @@ where
         }
     };
     let table_hash = Some(payload.table.as_str());
-    let delivery = match payload.to_deadline() {
+    // Two kinds ride this callback: a turn deadline and a paced
+    // computer move (#1564). Each reader checks the version, its own
+    // kind and every field; an unknown kind is a 400 either way.
+    enum Delivery {
+        Deadline(TurnDeadline),
+        ComputerMove(ComputerMoveDelivery),
+    }
+    let delivery = match payload.kind.as_str() {
+        TIMER_PAYLOAD_KIND => payload.to_deadline().map(Delivery::Deadline),
+        COMPUTER_MOVE_PAYLOAD_KIND => payload.to_computer_move().map(Delivery::ComputerMove),
+        _ => Err(TimerPayloadError::Kind(payload.kind.clone())),
+    };
+    let delivery = match delivery {
         Ok(delivery) => delivery,
         Err(error) => {
             log_rpc("TimerDeliver", table_hash, "invalid_argument", elapsed_ms());
@@ -1125,7 +1487,14 @@ where
     let outcome = tokio::task::spawn_blocking(move || {
         let (store, machine) = state.service.timer_parts();
         let ctx = delivery_context();
-        execute_timeout(store, machine, &table, system_principal(), delivery, &ctx)
+        match &delivery {
+            Delivery::Deadline(deadline) => {
+                execute_timeout(store, machine, &table, system_principal(), *deadline, &ctx)
+            }
+            Delivery::ComputerMove(computer) => {
+                execute_computer_move(store, machine, &table, computer, &ctx)
+            }
+        }
     })
     .await;
     let outcome = match outcome {
@@ -1425,6 +1794,239 @@ mod tests {
             error,
             SchedulerError::Transport(TransportError::Status(500))
         );
+    }
+
+    fn computer_turn(hand_id: &str, token: u64) -> ComputerTurn {
+        ComputerTurn {
+            hand_id: hand_id.to_owned(),
+            seat: dekki_rules_core::Seat(2),
+            token,
+        }
+    }
+
+    #[test]
+    fn computer_move_payload_round_trips_and_ids_are_turn_specific() {
+        let table = TableId("table-1".to_owned());
+        let turn = computer_turn("hand-1", 7);
+        let payload = TimerPayload::from_computer_move(&table, &turn, 1, 1_700_000_000_900);
+        assert_eq!(payload.kind, COMPUTER_MOVE_PAYLOAD_KIND);
+        let back: TimerPayload =
+            serde_json::from_slice(&serde_json::to_vec(&payload).unwrap()).unwrap();
+        assert_eq!(back, payload);
+        let delivery = back.to_computer_move().unwrap();
+        assert_eq!(delivery.hand_id, "hand-1");
+        assert_eq!(delivery.token, 7);
+        assert_eq!(delivery.authority_epoch, 1);
+        assert_eq!(delivery.due_at_ms, 1_700_000_000_900);
+        assert_eq!(
+            delivery.request_id,
+            computer_move_request_id(&table, "hand-1", 7, 1),
+            "the request ID derives from the turn"
+        );
+        // The deadline reader refuses a computer-move payload, and the
+        // computer reader refuses bad fields.
+        assert_eq!(
+            payload.to_deadline(),
+            Err(TimerPayloadError::Kind(
+                COMPUTER_MOVE_PAYLOAD_KIND.to_owned()
+            ))
+        );
+        let mut bad = payload.clone();
+        bad.token = 0;
+        assert_eq!(bad.to_computer_move(), Err(TimerPayloadError::Token));
+        bad.token = 7;
+        bad.hand_id = String::new();
+        assert_eq!(bad.to_computer_move(), Err(TimerPayloadError::EmptyHandId));
+
+        // Same turn, same task; a new token, hand, epoch or table is a
+        // new task. The due time is not hashed: rescheduling dedupes.
+        let name = computer_move_task_name(&config(), &table, "hand-1", 7, 1);
+        assert_eq!(
+            name,
+            computer_move_task_name(&config(), &table, "hand-1", 7, 1)
+        );
+        assert!(name.contains("/tasks/dekki-computer-"));
+        for other in [
+            computer_move_task_name(&config(), &table, "hand-1", 8, 1),
+            computer_move_task_name(&config(), &table, "hand-2", 7, 1),
+            computer_move_task_name(&config(), &table, "hand-1", 7, 2),
+            computer_move_task_name(&config(), &TableId("table-2".to_owned()), "hand-1", 7, 1),
+        ] {
+            assert_ne!(name, other);
+        }
+    }
+
+    #[test]
+    fn scheduler_schedules_a_computer_move_due_after_the_pace() {
+        let table = TableId("table-1".to_owned());
+        let turn = computer_turn("hand-1", 7);
+        let mut scheduler = CloudTasksTimerScheduler::new(config(), FakeTransport::default());
+        scheduler
+            .schedule_computer_move(&table, &turn, 1, 1_700_000_000_000, COMPUTER_MOVE_PACE_MS)
+            .unwrap();
+        // Rescheduling the same turn: AlreadyExists is success.
+        scheduler.transport.next = Some(TaskCreated::AlreadyExists);
+        scheduler
+            .schedule_computer_move(&table, &turn, 1, 1_700_000_005_000, COMPUTER_MOVE_PACE_MS)
+            .unwrap();
+        assert_eq!(scheduler.transport.created.len(), 2);
+        let task = &scheduler.transport.created[0];
+        assert_eq!(
+            task.name, scheduler.transport.created[1].name,
+            "the same turn derives the same task name"
+        );
+        assert_eq!(task.schedule_time, "2023-11-14T22:13:20.900Z");
+        let body: TimerPayload =
+            serde_json::from_slice(&BASE64_STANDARD.decode(&task.http_request.body).unwrap())
+                .unwrap();
+        assert_eq!(body.kind, COMPUTER_MOVE_PAYLOAD_KIND);
+        assert_eq!(body.due_at_ms, 1_700_000_000_000 + COMPUTER_MOVE_PACE_MS);
+        assert_eq!(body.to_computer_move().unwrap().token, 7);
+    }
+
+    /// A solo Big Two hand (owner plus three computers) driven to the
+    /// first computer turn, as the machine tests build it.
+    fn solo_computer_turn() -> (TableMachine, SessionState, ComputerTurn) {
+        use dekki_auth::PrincipalKind;
+        use dekki_proto::v1::{
+            BigTwoRules, Game as ProtoGame, GameRules, game_rules::Settings as WireSettings,
+        };
+        use dekki_rules_core::Seat;
+
+        let machine = TableMachine::default();
+        let owner = Principal {
+            issuer: "dekki-test".to_owned(),
+            subject: "owner".to_owned(),
+            kind: PrincipalKind::Account {
+                provider: "test".to_owned(),
+            },
+        };
+        let ctx = Context {
+            now_ms: 1_000,
+            seed: [7; 32],
+        };
+        let mut state = SessionState::create(
+            "Solo game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        state = machine
+            .apply(
+                &state,
+                &owner,
+                &TableCommand::SelectGame {
+                    rules: GameRules {
+                        game: ProtoGame::BigTwo as i32,
+                        rules_version: "1".to_owned(),
+                        settings: Some(WireSettings::BigTwo(BigTwoRules {
+                            three_diamonds_every_hand: false,
+                            stop_on_first_out: false,
+                        })),
+                    },
+                },
+                &ctx,
+            )
+            .expect("select succeeds")
+            .state;
+        let lifecycle = state.lifecycle().clone();
+        let seating = state.seating.as_mut().expect("selecting seats the owner");
+        for seat in 2..=4 {
+            seating
+                .add_computer(&lifecycle, crate::machine::OWNER_ID, seat)
+                .expect("the host adds a computer");
+        }
+        state = machine
+            .apply(
+                &state,
+                &owner,
+                &TableCommand::BeginHand {
+                    hand_id: "hand-1".to_owned(),
+                },
+                &ctx,
+            )
+            .expect("the owner and three computers start a hand")
+            .state;
+        // Drive the human until a computer seat is to act.
+        while machine.computer_turn(&state).is_none() {
+            let (_seat, action) = state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .computer_action(&[Seat(1)])
+                .expect("the human has a move");
+            state = machine
+                .apply(
+                    &state,
+                    &owner,
+                    &TableCommand::Act {
+                        hand_id: "hand-1".to_owned(),
+                        action,
+                    },
+                    &ctx,
+                )
+                .expect("the owner moves")
+                .state;
+        }
+        let turn = machine.computer_turn(&state).expect("a computer turn");
+        (machine, state, turn)
+    }
+
+    #[test]
+    fn execute_computer_move_gates_then_applies_once() {
+        use dekki_store::MemoryStore;
+        use dekki_table::command::Head;
+
+        let (machine, state, turn) = solo_computer_turn();
+        let table = TableId("table-1".to_owned());
+        let store = MemoryStore::<SessionState, TableEvent, Principal>::default();
+        store.create(&table, Head::new(state, 1)).unwrap();
+        let delivery = TimerPayload::from_computer_move(&table, &turn, 1, 2_000)
+            .to_computer_move()
+            .unwrap();
+        let at = |now_ms| Context {
+            now_ms,
+            seed: [7; 32],
+        };
+        let version = |store: &MemoryStore<SessionState, TableEvent, Principal>| {
+            store.head(&table).unwrap().version
+        };
+
+        // Early: the pacing delay has not elapsed.
+        assert_eq!(
+            execute_computer_move(&store, &machine, &table, &delivery, &at(1_999)).unwrap(),
+            TimeoutOutcome::NoAction
+        );
+        // Stale token and wrong epoch find no live turn to advance.
+        let mut stale = delivery.clone();
+        stale.token += 99;
+        assert_eq!(
+            execute_computer_move(&store, &machine, &table, &stale, &at(2_000)).unwrap(),
+            TimeoutOutcome::NoAction
+        );
+        let mut wrong_epoch = delivery.clone();
+        wrong_epoch.authority_epoch = 2;
+        assert_eq!(
+            execute_computer_move(&store, &machine, &table, &wrong_epoch, &at(2_000)).unwrap(),
+            TimeoutOutcome::NoAction
+        );
+        assert_eq!(version(&store), 0, "gated deliveries write nothing");
+
+        // Due and live: the computer move commits exactly once.
+        let outcome =
+            execute_computer_move(&store, &machine, &table, &delivery, &at(2_000)).unwrap();
+        assert!(
+            matches!(outcome, TimeoutOutcome::Committed(_)),
+            "the due delivery commits: {outcome:?}"
+        );
+        assert_eq!(version(&store), 1);
+        assert_eq!(
+            execute_computer_move(&store, &machine, &table, &delivery, &at(2_100)).unwrap(),
+            TimeoutOutcome::NoAction,
+            "a duplicate delivery finds the turn already moved"
+        );
+        assert_eq!(version(&store), 1, "the duplicate writes nothing");
     }
 
     #[test]
