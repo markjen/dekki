@@ -381,6 +381,18 @@ class LobbyViewModel {
   /// The client-side start gate. The server still re-checks at commit.
   final LobbyStartGate startGate;
 
+  /// Whether the viewer may add or remove computer players (#1563):
+  /// the acting leader, between hands, in a game that is not played
+  /// for chips. Mirrors the server's `Seating::add_computer` /
+  /// `remove_computer` refusals (`spec/ComputerSeats.tla`); the
+  /// server re-checks at commit, so this only decides whether the
+  /// lobby offers the controls.
+  bool get canManageComputerSeats =>
+      viewerIsLeader &&
+      isBetweenHands &&
+      hasGame &&
+      game != wire.Game.GAME_TEXAS_HOLD_EM;
+
   bool get isBetweenHands => session.phase == wire.Phase.PHASE_BETWEEN_HANDS;
   bool get isPlaying => session.phase == wire.Phase.PHASE_PLAYING;
   bool get isArchived => session.phase == wire.Phase.PHASE_ARCHIVED;
