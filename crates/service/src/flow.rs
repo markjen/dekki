@@ -92,6 +92,7 @@ use dekki_table::{
     StatusClass,
     flow::{FlowAction, FlowError, FlowEvent, FlowOutcome, FlowPhase, GameFlow, MAX_SEATS},
     lifecycle::{Game, MemberId},
+    seating::computer_seat,
 };
 use rand::{RngCore, SeedableRng, rngs::StdRng};
 
@@ -1663,6 +1664,31 @@ impl FlowState {
             .and_then(|index| self.hand_members.get(usize::from(index)).copied())
     }
 
+    /// The hand's computer flow seats (#1564): the compacted flow-seat
+    /// index (`index + 1` in `hand_members`) of each seat held by a
+    /// reserved computer id, in seat order. The table-seat number
+    /// encoded in that id is deliberately not used — table seats can
+    /// have gaps, flow seats cannot — so this is the single source of
+    /// truth the machine pacing slice reads.
+    #[must_use]
+    pub fn computer_seats(&self) -> Vec<Seat> {
+        self.hand_members
+            .iter()
+            .enumerate()
+            .filter(|(_, member)| computer_seat(**member).is_some())
+            .map(|(index, _)| Seat(u8::try_from(index + 1).unwrap_or(u8::MAX)))
+            .collect()
+    }
+
+    /// The computer move to apply now, if the acting seat is one of
+    /// this hand's computer seats (see [`Self::computer_seats`] and
+    /// [`GameRun::computer_action`]). `None` for a human acting seat,
+    /// no hand, a complete hand, or a game with no strategy yet.
+    #[must_use]
+    pub fn computer_action(&self) -> Option<(Seat, TurnAction)> {
+        self.run.computer_action(&self.computer_seats())
+    }
+
     /// The flow seat of `member` in this hand, if they play in it.
     #[must_use]
     pub fn seat_of(&self, member: MemberId) -> Option<Seat> {
@@ -2929,5 +2955,67 @@ mod public_card_tests {
             None,
             "Hearts strategy plugs in from #1563"
         );
+    }
+
+    #[test]
+    fn flow_state_derives_computer_seats_and_drives_a_solo_hand() {
+        // #1564: hand_members carries reserved computer ids naming
+        // table seats (here 3, 5, 9 — gaps); the derived seats are the
+        // compacted flow seats, and a solo 1-human + 3-computer Big Two
+        // hand completes driving computers via FlowState and the human
+        // (via the would-be computer move) on their turns.
+        use dekki_table::seating::computer_member;
+        for seed in 0..8u8 {
+            let mut flow = FlowState {
+                run: deal(
+                    Game::BigTwo,
+                    ProtoGame::BigTwo,
+                    BigTwo::RULES_VERSION,
+                    4,
+                    seed,
+                ),
+                hand_members: vec![
+                    MemberId(10),
+                    computer_member(3),
+                    computer_member(5),
+                    computer_member(9),
+                ],
+                hand_id: "hand-1".to_owned(),
+            };
+            assert_eq!(flow.computer_seats(), [Seat(2), Seat(3), Seat(4)]);
+            let mut steps = 0;
+            while !flow.run.is_complete() {
+                let acting = flow.run.acting_seat().expect("a seat acts");
+                let (seat, action) = match flow.computer_action() {
+                    Some(pair) => {
+                        assert_ne!(pair.0, Seat(1), "never drives the human");
+                        pair
+                    }
+                    None => {
+                        assert_eq!(acting, Seat(1), "stops only at the human");
+                        flow.run
+                            .computer_action(&[Seat(1)])
+                            .expect("human has a legal move")
+                    }
+                };
+                assert_eq!(seat, acting);
+                flow.run = flow
+                    .run
+                    .apply_game(seat, &action, &mut RequestEntropy::from_seed([0; 32]))
+                    .expect("legal")
+                    .run;
+                steps += 1;
+                assert!(steps < 500, "seed {seed}: hand stalls");
+            }
+            assert_eq!(flow.computer_action(), None, "complete hand");
+        }
+        // All-human offers nothing.
+        let flow = FlowState {
+            run: deal(Game::BigTwo, ProtoGame::BigTwo, BigTwo::RULES_VERSION, 4, 3),
+            hand_members: vec![MemberId(10), MemberId(20), MemberId(30), MemberId(40)],
+            hand_id: "hand-1".to_owned(),
+        };
+        assert!(flow.computer_seats().is_empty());
+        assert_eq!(flow.computer_action(), None);
     }
 }
