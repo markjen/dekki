@@ -79,8 +79,8 @@ use crate::{
     jwks_refresh::JwksRefresher,
     logging,
     machine::{
-        MintedInvite, PresenceSync, SessionState, TableCommand, TableError, TableEvent,
-        TableMachine, wire_phase,
+        ComputerTurn, MintedInvite, PresenceSync, SessionState, TableCommand, TableError,
+        TableEvent, TableMachine, wire_phase,
     },
     safety::{
         blocks::{MAX_BLOCKS, blocked_principals, is_blocked, set_blocked},
@@ -353,6 +353,33 @@ enum UnknownCharge {
 /// it. The counter is never incremented by the probe.
 const READINESS_COUNTER: &str = "readiness:probe";
 
+/// Schedules the paced delivery of one computer-seat move (#1564).
+/// The production implementation is the Cloud Tasks scheduler in
+/// [`crate::timer_gcp`]; tests substitute a recording fake. Scheduling
+/// is deterministic per computer turn, so scheduling the same turn
+/// twice is a no-op success — the call sites below may therefore run
+/// after every commit (and on receipt replay, which is how a lost
+/// schedule is recovered) without coordinating.
+pub trait ComputerMoveScheduler: Send + Sync {
+    /// Schedule `turn` on `table` for paced delivery, gated on
+    /// `authority_epoch` still being the head's epoch at delivery.
+    /// Performs blocking I/O with the production implementation; call
+    /// it from a non-async context.
+    ///
+    /// # Errors
+    ///
+    /// A scrubbed description when the delivery cannot be scheduled.
+    /// The commit that prompted the call already stands either way:
+    /// callers log and continue, and the next commit or replay on the
+    /// table re-attempts the same deterministic schedule.
+    fn schedule_computer_move(
+        &self,
+        table: &TableId,
+        turn: &ComputerTurn,
+        authority_epoch: u64,
+    ) -> Result<(), String>;
+}
+
 /// The table service: a store, a verifier, the command machine and the
 /// append-only report queue (#71).
 pub struct Service<St, V> {
@@ -401,6 +428,11 @@ pub struct Service<St, V> {
     /// records the actor's activity and runs the sweep, so the poll
     /// cadence is the sweep cadence; no background task.
     presence: Arc<Mutex<HashMap<TableId, PresenceTracker>>>,
+    /// Schedules paced computer-seat moves after commits (#1564).
+    /// `None` when the timer config is absent (local runs, tests):
+    /// computer turns then wait for a scheduler-equipped instance,
+    /// exactly as turn deadlines do without the timer callback.
+    computer_scheduler: Option<Arc<dyn ComputerMoveScheduler>>,
 }
 
 /// Per-viewer block lists with their load times; see the
@@ -426,6 +458,7 @@ impl<St, V> Clone for Service<St, V> {
             invite_index_previous_version: self.invite_index_previous_version,
             block_view_cache: Arc::clone(&self.block_view_cache),
             presence: Arc::clone(&self.presence),
+            computer_scheduler: self.computer_scheduler.clone(),
         }
     }
 }
@@ -465,6 +498,7 @@ where
             invite_index_previous_version: None,
             block_view_cache: Arc::new(Mutex::new(HashMap::new())),
             presence: Arc::new(Mutex::new(HashMap::new())),
+            computer_scheduler: None,
         }
     }
 
@@ -509,6 +543,69 @@ where
         Self {
             key_refresher: Some(refresher),
             ..self
+        }
+    }
+
+    /// Attach the scheduler that paces computer-seat moves (#1564).
+    /// Without it, commits that leave a computer to act schedule
+    /// nothing; the binary attaches the Cloud Tasks scheduler exactly
+    /// when it serves the timer callback, so a scheduled move always
+    /// has a delivery endpoint.
+    #[must_use]
+    pub fn with_computer_move_scheduler(self, scheduler: Arc<dyn ComputerMoveScheduler>) -> Self {
+        Self {
+            computer_scheduler: Some(scheduler),
+            ..self
+        }
+    }
+
+    /// Schedule the paced computer move the table's head is waiting
+    /// on, if any (#1564): the call site after every commit that can
+    /// leave a computer seat to act — a member command, a computer
+    /// move delivery (chaining the next computer), a timeout. A
+    /// human acting seat, no hand, and a missing scheduler all
+    /// schedule nothing. Failure is logged, never returned: the
+    /// prompting commit already stands, the schedule is deterministic
+    /// per turn, and the next commit or replay on the table retries
+    /// it, so a transient scheduling outage delays the computer
+    /// instead of failing the human's already-committed command.
+    pub(crate) fn schedule_next_computer_move(&self, table: &TableId) {
+        if self.computer_scheduler.is_none() {
+            return;
+        }
+        let head = match self.store.head(table) {
+            Ok(head) => head,
+            Err(error) => {
+                logging::emit_warn(
+                    "computer_move_schedule_failed",
+                    &[
+                        ("table", json!(logging::table_hash(&table.0))),
+                        ("reason", json!(format!("head read failed: {error}"))),
+                    ],
+                );
+                return;
+            }
+        };
+        self.schedule_computer_move_for_head(table, &head);
+    }
+
+    /// [`Service::schedule_next_computer_move`] against a head the
+    /// caller already read, so the command path pays no second read.
+    fn schedule_computer_move_for_head(&self, table: &TableId, head: &Head<SessionState>) {
+        let Some(scheduler) = &self.computer_scheduler else {
+            return;
+        };
+        let Some(turn) = self.machine.computer_turn(&head.state) else {
+            return;
+        };
+        if let Err(reason) = scheduler.schedule_computer_move(table, &turn, head.authority_epoch) {
+            logging::emit_warn(
+                "computer_move_schedule_failed",
+                &[
+                    ("table", json!(logging::table_hash(&table.0))),
+                    ("reason", json!(reason)),
+                ],
+            );
         }
     }
 
@@ -1644,6 +1741,12 @@ where
             );
         }
         let head = self.store.head(&table)?;
+        // A commit (or its replay) that leaves a computer seat to act
+        // schedules that move's paced delivery (#1564). Replay is
+        // included on purpose: it is the recovery path when the
+        // original schedule was lost, and the deterministic schedule
+        // makes the duplicate a no-op.
+        self.schedule_computer_move_for_head(&table, &head);
         // The receipt is the response for a committed command, whether
         // fresh or replayed. The session view is present only while the
         // caller is still an active member: a leave that retires the
@@ -2744,6 +2847,183 @@ mod tests {
         // their seat numbers.
         assert_eq!(view.members.len(), 1);
         assert_eq!(view.members[0].seat_number, Some(1));
+    }
+
+    /// A recording [`ComputerMoveScheduler`] for the scheduling
+    /// call-site tests (#1564).
+    #[derive(Default)]
+    struct RecordingScheduler {
+        calls: Mutex<Vec<(String, String, u64, u64)>>,
+        fail: bool,
+    }
+
+    impl ComputerMoveScheduler for RecordingScheduler {
+        fn schedule_computer_move(
+            &self,
+            table: &TableId,
+            turn: &ComputerTurn,
+            authority_epoch: u64,
+        ) -> Result<(), String> {
+            self.calls.lock().expect("lock").push((
+                table.0.clone(),
+                turn.hand_id.clone(),
+                turn.token,
+                authority_epoch,
+            ));
+            if self.fail {
+                Err("queue unavailable".to_owned())
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    /// A solo Big Two table (owner plus three computers) whose head
+    /// waits on a computer seat, as the timer tests build it.
+    fn solo_computer_table(owner: &Principal) -> (TableId, SessionState, ComputerTurn) {
+        use dekki_table::command::Machine as _;
+        let machine = TableMachine::default();
+        let ctx = Context {
+            now_ms: 1_000,
+            seed: [7; 32],
+        };
+        let state = SessionState::create(
+            "Solo game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let mut state = machine
+            .apply(
+                &state,
+                owner,
+                &TableCommand::SelectGame {
+                    rules: dekki_proto::v1::GameRules {
+                        game: dekki_proto::v1::Game::BigTwo as i32,
+                        rules_version: "1".to_owned(),
+                        settings: Some(dekki_proto::v1::game_rules::Settings::BigTwo(
+                            dekki_proto::v1::BigTwoRules {
+                                three_diamonds_every_hand: false,
+                                stop_on_first_out: false,
+                            },
+                        )),
+                    },
+                },
+                &ctx,
+            )
+            .expect("select succeeds")
+            .state;
+        let lifecycle = state.lifecycle().clone();
+        let seating = state.seating.as_mut().expect("selecting seats the owner");
+        for seat in 2..=4 {
+            seating
+                .add_computer(&lifecycle, crate::machine::OWNER_ID, seat)
+                .expect("the host adds a computer");
+        }
+        state = machine
+            .apply(
+                &state,
+                owner,
+                &TableCommand::BeginHand {
+                    hand_id: "hand-1".to_owned(),
+                },
+                &ctx,
+            )
+            .expect("the owner and three computers start a hand")
+            .state;
+        while machine.computer_turn(&state).is_none() {
+            let (_seat, action) = state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .computer_action(&[dekki_rules_core::Seat(1)])
+                .expect("the human has a move");
+            state = machine
+                .apply(
+                    &state,
+                    owner,
+                    &TableCommand::Act {
+                        hand_id: "hand-1".to_owned(),
+                        action,
+                    },
+                    &ctx,
+                )
+                .expect("the owner moves")
+                .state;
+        }
+        let turn = machine.computer_turn(&state).expect("a computer turn");
+        (TableId("table-1".to_owned()), state, turn)
+    }
+
+    #[test]
+    fn committed_command_schedules_the_waiting_computer_move() {
+        // #1564: the scheduling call site. A committed member command
+        // whose head waits on a computer seat schedules that exact
+        // turn at the head's authority epoch; a replay re-attempts
+        // the same deterministic schedule (the lost-schedule
+        // recovery), and a failing scheduler never fails the commit.
+        let owner = principal("owner");
+        let (table, state, turn) = solo_computer_table(&owner);
+        let store = MemoryStore::default();
+        store.create(&table, Head::new(state, 3)).expect("create");
+        let scheduler = Arc::new(RecordingScheduler::default());
+        let service = Service::new(store, dekki_auth::TestVerifier)
+            .with_computer_move_scheduler(scheduler.clone());
+        let request = ApplyCommandRequest {
+            session_id: table.0.clone(),
+            request_id: "123e4567-e89b-12d3-a456-426614174000".to_owned(),
+            expected_state_version: 0,
+            authority_epoch: 3,
+            expected_turn_token: 0,
+            // SetReady commits mid-hand without moving the turn
+            // (SetTurnTimer is between-hands only and would be
+            // refused HandInProgress), leaving the same computer
+            // turn waiting at the head.
+            command: Some(apply_command_request::Command::SetReady(
+                dekki_proto::v1::SetReady { ready: true },
+            )),
+        };
+        service
+            .apply_command(&owner, &request)
+            .expect("the owner command commits");
+        let expected = vec![(table.0.clone(), turn.hand_id.clone(), turn.token, 3)];
+        assert_eq!(*scheduler.calls.lock().expect("lock"), expected);
+        // Replay: same request, same schedule attempt, still Ok.
+        service
+            .apply_command(&owner, &request)
+            .expect("the replay returns its receipt");
+        assert_eq!(scheduler.calls.lock().expect("lock").len(), 2);
+
+        // A failing scheduler is logged, not surfaced: the commit
+        // stands and the next commit retries the schedule.
+        let (table, state, _turn) = solo_computer_table(&owner);
+        let store = MemoryStore::default();
+        store.create(&table, Head::new(state, 3)).expect("create");
+        let failing = Arc::new(RecordingScheduler {
+            calls: Mutex::new(Vec::new()),
+            fail: true,
+        });
+        let service = Service::new(store, dekki_auth::TestVerifier)
+            .with_computer_move_scheduler(failing.clone());
+        service
+            .apply_command(&owner, &request)
+            .expect("a scheduling failure does not fail the commit");
+        assert_eq!(failing.calls.lock().expect("lock").len(), 1);
+
+        // No scheduler attached: the same commit schedules nothing
+        // and still succeeds (local runs without timer config).
+        let (table, state, _turn) = solo_computer_table(&owner);
+        let store = MemoryStore::default();
+        store.create(&table, Head::new(state, 3)).expect("create");
+        let service = Service::new(store, dekki_auth::TestVerifier);
+        service
+            .apply_command(&owner, &request)
+            .expect("no scheduler, no failure");
+        // And the direct hook is a no-op without a scheduler or a
+        // waiting computer turn.
+        service.schedule_next_computer_move(&table);
+        service.schedule_next_computer_move(&TableId("missing".to_owned()));
     }
 
     #[test]

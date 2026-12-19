@@ -88,7 +88,7 @@ use dekki_service::{
     logging::{emit_warn, install_panic_hook, log_reported_error, scrub_text},
     safety::FirestoreReportStore,
     storage::SharedStore,
-    timer_gcp::{TaskOidcVerifier, TimerConfig, timer_router},
+    timer_gcp::{ComputerMoveTaskScheduler, TaskOidcVerifier, TimerConfig, timer_router},
 };
 use dekki_store::MemoryStore;
 use dekki_store_firestore::FirestoreStore;
@@ -235,11 +235,35 @@ async fn run(http_client: reqwest::blocking::Client) -> Result<(), Box<dyn std::
         None => service,
     };
 
+    // The timer setup decides both halves together (#1564): the
+    // callback router and the computer-move scheduler attach only
+    // when the config and OIDC keys are present, so a scheduled
+    // computer move always has a delivery endpoint, and the service
+    // clones in every router share the one scheduler.
+    let timer = timer_setup(&http_client).await;
+    let service = match &timer {
+        Some((config, _, _)) => match ComputerMoveTaskScheduler::cloud_tasks(config.clone()) {
+            Ok(scheduler) => service.with_computer_move_scheduler(Arc::new(scheduler)),
+            Err(error) => {
+                emit_warn(
+                    "computer_move_scheduler_disabled",
+                    &[(
+                        "reason",
+                        serde_json::json!(scrub_text(&format!(
+                            "could not build the Cloud Tasks client: {error}"
+                        ))),
+                    )],
+                );
+                service
+            }
+        },
+        None => service,
+    };
     let mut app = catalog_router(origin.clone())
         .merge(service_router(service.clone(), origin))
         .merge(health_router(service.clone()));
-    if let Some(timer) = timer_app(&service, &http_client).await {
-        app = app.merge(timer);
+    if let Some((_, verifier, refresher)) = timer {
+        app = app.merge(timer_router(service, verifier, Some(refresher)));
     }
     if let Ok(revision) = std::env::var("K_REVISION") {
         app = app.layer(SetResponseHeaderLayer::overriding(
@@ -462,18 +486,18 @@ fn hex_nibble(byte: u8, var: &str) -> Result<u8, Box<dyn std::error::Error>> {
     }
 }
 
-/// The timer callback router, when the timer config and the OIDC keys
-/// are both present. Missing config or keys means the callback is not
-/// served: without keys the endpoint could not verify its callers, so
-/// failing closed is the only safe option. The deploy pipeline (#93)
-/// supplies the config on Cloud Run; local runs without it simply
-/// have no timers. Keys come from the environment (test/local
-/// override) or from one initial fetch of Google's OIDC certs; the
-/// background refresh keeps them current after that.
-async fn timer_app(
-    service: &DekkiService,
+/// The timer config, delivery verifier and key refresher, when the
+/// config and the OIDC keys are both present. Missing config or keys
+/// means the callback is not served and no computer move is
+/// scheduled: without keys the endpoint could not verify its
+/// callers, so failing closed is the only safe option. The deploy
+/// pipeline (#93) supplies the config on Cloud Run; local runs
+/// without it simply have no timers. Keys come from the environment
+/// (test/local override) or from one initial fetch of Google's OIDC
+/// certs; the background refresh keeps them current after that.
+async fn timer_setup(
     http_client: &reqwest::blocking::Client,
-) -> Option<axum::Router> {
+) -> Option<(TimerConfig, TaskOidcVerifier, Arc<JwksRefresher>)> {
     let config = match TimerConfig::from_env() {
         Ok(config) => config,
         Err(error) => {
@@ -547,7 +571,7 @@ async fn timer_app(
         }
     }
     tokio::spawn(Arc::clone(&refresher).run());
-    Some(timer_router(service.clone(), verifier, Some(refresher)))
+    Some((config, verifier, refresher))
 }
 
 /// Load the Identity Platform signing keys from a JWKS file or inline

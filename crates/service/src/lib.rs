@@ -14,7 +14,7 @@ pub mod storage;
 pub mod timer_gcp;
 
 pub use machine::{SessionState, TableCommand, TableError, TableEvent, TableMachine};
-pub use service::{Service, ServiceError};
+pub use service::{ComputerMoveScheduler, Service, ServiceError};
 
 /// Returns the crate identifier for smoke verification.
 ///
