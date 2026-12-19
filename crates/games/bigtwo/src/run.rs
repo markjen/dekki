@@ -37787,10 +37787,11 @@ mod tests {
             Some([Some(1); 4])
         );
 
-        // A spread past two hundred sixty-two thousand one hundred eighty-eight: five
-        // hundred twenty-four thousand two hundred ninety hands in one order
-        // and one in the swapped order leave every seat with occupied counts
-        // of five hundred twenty-four thousand two hundred ninety and one, so every
+        // A spread past five hundred twenty-four thousand two hundred
+        // eighty-eight: five hundred twenty-four thousand two hundred ninety
+        // hands in one order and one in the swapped order leave every seat
+        // with occupied counts of five hundred twenty-four thousand two
+        // hundred ninety and one, so every
         // range is five hundred twenty-four thousand two hundred eighty-nine and every
         // ceiling five-hundred-twenty-four-thousand-two-hundred-eighty-eighth-range,
         // rounded up, is two — where the floor
