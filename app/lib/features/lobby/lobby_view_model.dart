@@ -171,7 +171,8 @@ class LobbyStartGate {
   final String? help;
 }
 
-/// One seat in the lobby list: occupied or open.
+/// One seat in the lobby list: held by a member, held by a computer
+/// player, or open.
 class LobbySeat {
   const LobbySeat({
     required this.seatNumber,
@@ -179,18 +180,23 @@ class LobbySeat {
     required this.isLeader,
     required this.isViewer,
     required this.isOwner,
+    this.isComputer = false,
   });
 
   final int seatNumber;
 
-  /// The seated member, or null for an open seat.
+  /// The seated member, or null for a computer or open seat. Computer
+  /// seats hold no member (`SessionView.computer_seats`, #1563).
   final MemberView? member;
 
   final bool isLeader;
   final bool isViewer;
   final bool isOwner;
 
-  bool get isOpen => member == null;
+  /// Whether a computer player holds this seat.
+  final bool isComputer;
+
+  bool get isOpen => member == null && !isComputer;
 }
 
 /// Everything the lobby, seat list and rail view render, derived from one
@@ -256,6 +262,13 @@ class LobbyViewModel {
         railMembers.add(member);
       }
     }
+    // Computer seats hold no member; a member seated at the same
+    // number wins over a stale computer-seat entry.
+    final computerSeats = <int>{
+      for (final number in session.computerSeats)
+        if (number >= 1 && number <= count && !seated.containsKey(number))
+          number,
+    };
     final seats = <LobbySeat>[
       for (var number = 1; number <= count; number++)
         LobbySeat(
@@ -264,13 +277,15 @@ class LobbyViewModel {
           isLeader: seated[number]?.memberId == leaderId,
           isViewer: seated[number]?.memberId == session.viewerMemberId,
           isOwner: seated[number]?.memberId == session.ownerMemberId,
+          isComputer: computerSeats.contains(number),
         ),
     ];
     final open = <int>[
       for (final seat in seats)
         if (seat.isOpen) seat.seatNumber,
     ];
-    final filled = count > 0 && seated.length >= count;
+    final seatedTotal = seated.length + computerSeats.length;
+    final filled = count > 0 && seatedTotal >= count;
     return LobbyViewModel._(
       session: session,
       leaderMemberId: leaderId,
@@ -291,7 +306,7 @@ class LobbyViewModel {
       viewerSeatNumber: viewer?.hasSeatNumber() == true
           ? viewer!.seatNumber
           : null,
-      seatedCount: seated.length,
+      seatedCount: seatedTotal,
       openSeats: List.unmodifiable(open),
       readyCount: members.where((member) => member.ready).length,
       seatsFilled: filled,
@@ -302,7 +317,7 @@ class LobbyViewModel {
       startGate: _startGate(
         hasGame: hasGame,
         game: game,
-        seatedCount: seated.length,
+        seatedCount: seatedTotal,
         seatCount: count,
         openSeats: open,
         waitingRail: [
