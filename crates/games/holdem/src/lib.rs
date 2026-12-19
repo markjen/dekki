@@ -4663,7 +4663,36 @@ impl GameModule for Holdem {
                 dekki_ledger::drawn_offset_or_first(uniform_below(entropy, u64::from(seats))),
             )))
         };
-        self.deal_with_button(config, seats, button, &stacks, entropy)
+        // The deal-with-button handoff step is
+        // gated by the Verus-proved
+        // `deal_with_button_handoff_is_chosen`
+        // (#79): chosen exactly when the seat
+        // count is valid, and never otherwise, so
+        // handing the drawn button and equal
+        // stacks to `deal_with_button` keys on
+        // the proved predicate rather than the
+        // bare seat-count-valid half, whose exact
+        // value it is. The wrong-seat-count
+        // refusal branch above returns for an
+        // invalid seat count, so that half is
+        // necessarily true here and the handoff
+        // decision is unchanged. The gate's
+        // not-chosen arm is unreachable here and
+        // hands off defensively, so the same
+        // result is returned either way.
+        if dekki_ledger::deal_with_button_handoff_is_chosen(seat_count_valid) {
+            self.deal_with_button(config, seats, button, &stacks, entropy)
+        } else {
+            // Unreachable: the wrong-seat-count
+            // refusal branch above returns for an
+            // invalid seat count.
+            debug_assert!(
+                false,
+                "deal-with-button handoff gate fell through: \
+                 seat_count_valid={seat_count_valid}"
+            );
+            self.deal_with_button(config, seats, button, &stacks, entropy)
+        }
     }
 
     /// Deal with the table's real starting stacks (#288): the hand's
