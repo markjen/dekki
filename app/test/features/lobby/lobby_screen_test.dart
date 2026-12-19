@@ -235,6 +235,38 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('partial Big Two lobby cannot start until seats fill (#1564)', (
+    tester,
+  ) async {
+    // Full 1H+3C/2H+2C/3H+1C lobby starts are pinned above; the
+    // partial fill pins that a computer seat counts toward the
+    // four yet an unfilled Big Two table still cannot start, and
+    // the leader is offered Add computer on each open seat.
+    final transport = _Transport()
+      ..rules = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(),
+      )
+      ..members = _members(seated: 1)
+      ..computerSeats = [2];
+    final sync = _sync(transport);
+    await _show(tester, sync, _CommandTransport());
+
+    expect(find.text('Big Two · 4 seats'), findsOneWidget);
+    expect(find.text('Seat 2 · Computer'), findsOneWidget);
+    expect(find.text('Seat 3 open'), findsOneWidget);
+    expect(find.text('Seat 4 open'), findsOneWidget);
+    expect(find.text('Add computer'), findsNWidgets(2));
+
+    final start = find.widgetWithText(FilledButton, 'Start hand');
+    expect(tester.widget<FilledButton>(start).onPressed, isNull);
+    expect(find.text('Big Two needs four seated players'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('leader adds and removes computer seats (#1563)', (tester) async {
     final transport = _Transport()
       ..members = _members(seated: 1)
