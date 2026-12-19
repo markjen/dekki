@@ -145,8 +145,11 @@ fn best_lead<'a>(
 ) -> Option<&'a Vec<Card>> {
     let highest = view.hand.iter().copied().max_by_key(|card| card_key(*card));
     plays.iter().copied().min_by_key(|cards| {
-        // A single led into a seat about to go out lets them out,
-        // unless it is the highest card in this hand.
+        // Heuristic: a low single led into a seat about to go out
+        // is an easy way to let them out, so prefer other leads.
+        // This seat's highest single is still allowed; it can lose
+        // to a higher card the opponent holds, but it is the best
+        // single this hand can offer.
         let risky_single = threatened && cards.len() == 1 && Some(cards[0]) != highest;
         (
             risky_single,
@@ -212,8 +215,14 @@ fn hand_cost(hand: &[Card]) -> i32 {
     cost
 }
 
-/// A total order on plays of the same size: category, then key, then the
-/// card keys, matching the engine's fallback order.
+/// A total order on plays: category, then key, then the card keys,
+/// matching the engine's fallback order.
+///
+/// Between plays of the same size this is their real strength. Across
+/// sizes it is only a tie-break (in [`best_lead`] after the hand cost,
+/// and in the no-pass fallback). Singles, pairs and triples share
+/// category 0 while five-card hands take 1 to 5, so on equal cost a
+/// smaller play sorts first.
 fn strength(cards: &[Card]) -> (u8, u32, Vec<u8>) {
     let (category, key) = classify(cards).map_or((0, 0), |combination| {
         (combination.kind.category(), combination.key())
