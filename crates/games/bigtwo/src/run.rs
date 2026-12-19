@@ -38226,8 +38226,8 @@ mod tests {
             );
         }
 
-        // A wider spread still below two hundred
-        // sixty-two thousand one hundred forty-four: four hands in
+        // A wider spread still below five hundred
+        // twenty-four thousand two hundred eighty-eight: four hands in
         // one order and one in the swapped order leave
         // every seat with occupied counts of four and
         // one, so every range is three and every
