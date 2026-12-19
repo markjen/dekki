@@ -117,7 +117,8 @@ unauthenticated.
   `rotate_invite`, `archive`, `set_default_stack`, `restore`,
   `leave_session`, `bulk_adjust_stack`, `remove_member`, `end_hand`,
   `reset_chips`, `move_deal`, `set_euchre_config`,
-  `set_big_two_config`, `set_turn_timer`. See
+  `set_big_two_config`, `set_turn_timer`, `add_computer_seat`,
+  `remove_computer_seat`. See
   [permissions](permissions.md) for who may
   send each.
 - **`ApplyCommandResponse`** — `committed_state_version`,
@@ -148,6 +149,13 @@ unauthenticated.
   hands only (#581): the hand in progress keeps the timer it was
   dealt under and a change takes effect at the next deal. The
   current setting rides on `SessionView.turn_timer_seconds`.
+- **`ComputerSeatChange`** — `seat_number` (1-based). Sent as
+  `add_computer_seat` to fill an empty seat with a computer player
+  or `remove_computer_seat` to empty one (#1563, #1564). Acting
+  leader only, between hands only; adding is refused for a game
+  played for chips (Hold'em) and for an occupied or out-of-range
+  seat, removing when the seat holds no computer player. Filled
+  seats appear in `SessionView.computer_seats`.
 - **`TurnCommand`** — `hand_id` and exactly one per-game action:
   `hearts`, `hold_em`, `big_two`, `euchre`. The generic turn actions
   (tags 2–11) are reserved and never reused (#168).

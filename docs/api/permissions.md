@@ -45,6 +45,8 @@ has no effect.
 | Set Euchre config | `ApplyCommand` → `set_euchre_config` | Session owner or acting leader, between hands only (#42). Sets the Euchre variant options (stick-the-dealer vs. redeal, defending alone) for the next hand; the hand in progress keeps the config it was dealt under. |
 | Set Big Two config | `ApplyCommand` → `set_big_two_config` | Session owner or acting leader, between hands only (#550). Sets the Big Two variant options (`three_diamonds_every_hand`, `stop_on_first_out`) for the next hand; the hand in progress keeps the config it was dealt under. |
 | Set turn timer | `ApplyCommand` → `set_turn_timer` | Session owner or acting leader, between hands only (#581). Off by default; off, or 15, 30, 60 or 120 seconds per turn. The hand in progress keeps the timer it was dealt under, and a change takes effect at the next deal. |
+| Add a computer seat | `ApplyCommand` → `add_computer_seat` | Acting leader, between hands only (#1563, #1564). Fills an empty seat with a computer player; refused for Hold'em and for an occupied or out-of-range seat. |
+| Remove a computer seat | `ApplyCommand` → `remove_computer_seat` | Acting leader, between hands only (#1563, #1564). Empties a seat held by a computer player. |
 | Play a turn | `ApplyCommand` → `act` | The member whose turn it is, in the active hand. |
 | Rotate the invite | `ApplyCommand` → `rotate_invite` | **Owner only.** |
 | Archive the table | `ApplyCommand` → `archive` | **Owner only**, between hands. |

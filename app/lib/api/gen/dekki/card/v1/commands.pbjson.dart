@@ -221,6 +221,24 @@ const ApplyCommandRequest$json = {
       '9': 0,
       '10': 'setTurnTimer'
     },
+    {
+      '1': 'add_computer_seat',
+      '3': 25,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.ComputerSeatChange',
+      '9': 0,
+      '10': 'addComputerSeat'
+    },
+    {
+      '1': 'remove_computer_seat',
+      '3': 26,
+      '4': 1,
+      '5': 11,
+      '6': '.dekki.card.v1.ComputerSeatChange',
+      '9': 0,
+      '10': 'removeComputerSeat'
+    },
   ],
   '8': [
     {'1': 'command'},
@@ -253,7 +271,22 @@ final $typed_data.Uint8List applyCommandRequestDescriptor = $convert.base64Decod
     'cYFiABKAsyHi5kZWtraS5jYXJkLnYxLlNldEV1Y2hyZUNvbmZpZ0gAUg9zZXRFdWNocmVDb25m'
     'aWcSTQoSc2V0X2JpZ190d29fY29uZmlnGBcgASgLMh4uZGVra2kuY2FyZC52MS5TZXRCaWdUd2'
     '9Db25maWdIAFIPc2V0QmlnVHdvQ29uZmlnEkMKDnNldF90dXJuX3RpbWVyGBggASgLMhsuZGVr'
-    'a2kuY2FyZC52MS5TZXRUdXJuVGltZXJIAFIMc2V0VHVyblRpbWVyQgkKB2NvbW1hbmQ=');
+    'a2kuY2FyZC52MS5TZXRUdXJuVGltZXJIAFIMc2V0VHVyblRpbWVyEk8KEWFkZF9jb21wdXRlcl'
+    '9zZWF0GBkgASgLMiEuZGVra2kuY2FyZC52MS5Db21wdXRlclNlYXRDaGFuZ2VIAFIPYWRkQ29t'
+    'cHV0ZXJTZWF0ElUKFHJlbW92ZV9jb21wdXRlcl9zZWF0GBogASgLMiEuZGVra2kuY2FyZC52MS'
+    '5Db21wdXRlclNlYXRDaGFuZ2VIAFIScmVtb3ZlQ29tcHV0ZXJTZWF0QgkKB2NvbW1hbmQ=');
+
+@$core.Deprecated('Use computerSeatChangeDescriptor instead')
+const ComputerSeatChange$json = {
+  '1': 'ComputerSeatChange',
+  '2': [
+    {'1': 'seat_number', '3': 1, '4': 1, '5': 13, '10': 'seatNumber'},
+  ],
+};
+
+/// Descriptor for `ComputerSeatChange`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List computerSeatChangeDescriptor = $convert.base64Decode(
+    'ChJDb21wdXRlclNlYXRDaGFuZ2USHwoLc2VhdF9udW1iZXIYASABKA1SCnNlYXROdW1iZXI=');
 
 @$core.Deprecated('Use setTurnTimerDescriptor instead')
 const SetTurnTimer$json = {
