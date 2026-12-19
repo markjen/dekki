@@ -4230,18 +4230,49 @@ impl Holdem {
             );
             pots::credits(&pot_list)?
         };
-        for (seat, amount) in &awards {
-            let i = State::idx(*seat);
-            // Each award credit is the Verus-proved
-            // `stack_after_showdown_award` (#79): exact when
-            // the stack plus the award fits (engine states
-            // keep both within the chips issued at the deal),
-            // refused for a restored state whose sum
-            // overflows, so the payout neither wraps nor
-            // invents chips — the showdown sibling of the
-            // fold-win credit.
-            state.stacks[i] = dekki_ledger::stack_after_showdown_award(state.stacks[i], *amount)
-                .ok_or(Error::Overflow)?;
+        // The awards-application step is gated by the
+        // Verus-proved
+        // `showdown_awards_application_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so applying
+        // each credited award to its seat's stack keys
+        // on the proved predicate rather than the bare
+        // board-complete half, whose exact value it
+        // is. The board-refusal branch above returns
+        // for an incomplete board, so that half is
+        // necessarily true here and the application
+        // decision is unchanged. The gate's not-chosen
+        // arm is unreachable here and applies
+        // defensively.
+        if dekki_ledger::showdown_awards_application_is_chosen(board_complete) {
+            for (seat, amount) in &awards {
+                let i = State::idx(*seat);
+                // Each award credit is the Verus-proved
+                // `stack_after_showdown_award` (#79): exact when
+                // the stack plus the award fits (engine states
+                // keep both within the chips issued at the deal),
+                // refused for a restored state whose sum
+                // overflows, so the payout neither wraps nor
+                // invents chips — the showdown sibling of the
+                // fold-win credit.
+                state.stacks[i] =
+                    dekki_ledger::stack_after_showdown_award(state.stacks[i], *amount)
+                        .ok_or(Error::Overflow)?;
+            }
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "awards-application gate fell through: \
+                 board_complete={board_complete}"
+            );
+            for (seat, amount) in &awards {
+                let i = State::idx(*seat);
+                state.stacks[i] =
+                    dekki_ledger::stack_after_showdown_award(state.stacks[i], *amount)
+                        .ok_or(Error::Overflow)?;
+            }
         }
         state.contribution = [0; MAX_SEATS];
         state.street_bet = [0; MAX_SEATS];
