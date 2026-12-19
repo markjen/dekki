@@ -46,6 +46,42 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('solo Big Two leader can start against three computers (#1564)', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..rules = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(),
+      )
+      ..members = _members(seated: 1)
+      ..computerSeats = [2, 3, 4];
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    expect(find.text('Big Two · 4 seats'), findsOneWidget);
+    expect(find.text('Seat 2 · Computer'), findsOneWidget);
+    expect(find.text('Seat 3 · Computer'), findsOneWidget);
+    expect(find.text('Seat 4 · Computer'), findsOneWidget);
+    expect(find.textContaining('open'), findsNothing);
+
+    final start = find.widgetWithText(FilledButton, 'Start hand');
+    expect(tester.widget<FilledButton>(start).onPressed, isNotNull);
+    await tester.tap(start);
+    await tester.pumpAndSettle();
+
+    expect(commands.submitted, hasLength(1));
+    expect(
+      commands.submitted.single.whichCommand(),
+      ApplyCommandRequest_Command.startHand,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('leader adds and removes computer seats (#1563)', (tester) async {
     final transport = _Transport()
       ..members = _members(seated: 1)
