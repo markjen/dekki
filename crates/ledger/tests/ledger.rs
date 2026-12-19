@@ -24,15 +24,15 @@ use dekki_ledger::{
     apply_wager_last_acted_bet_update_is_chosen, apply_wager_last_aggressor_update_is_chosen,
     apply_wager_last_full_raise_resize_absent_is_chosen,
     apply_wager_last_full_raise_resize_is_chosen, apply_wager_street_bet_update_is_chosen,
-    automatic_action_is_available, automatic_action_is_unavailable, automatic_check_is_chosen,
-    automatic_fold_is_chosen, bad_stacks_refusal_is_chosen, best_rank, betting_is_live,
-    betting_resumes, betting_resumption_is_chosen, betting_turn_is_live, blind_payment,
-    blind_raise_consistent, blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid,
-    board_card_count, board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen,
-    burn_card_count, button_deal_is_admissible, button_is_dealable,
-    button_refusal_absent_is_chosen, button_refusal_is_chosen, call_is_offered,
-    call_offer_absent_is_chosen, call_payment, call_refusal_absent_is_chosen,
-    call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
+    automatic_action_is_available, automatic_action_is_unavailable,
+    automatic_action_options_lookup_is_chosen, automatic_check_is_chosen, automatic_fold_is_chosen,
+    bad_stacks_refusal_is_chosen, best_rank, betting_is_live, betting_resumes,
+    betting_resumption_is_chosen, betting_turn_is_live, blind_payment, blind_raise_consistent,
+    blind_seats_are_ready, blind_seats_are_selectable, blinds_are_valid, board_card_count,
+    board_is_complete, board_refusal_absent_is_chosen, board_refusal_is_chosen, burn_card_count,
+    button_deal_is_admissible, button_is_dealable, button_refusal_absent_is_chosen,
+    button_refusal_is_chosen, call_is_offered, call_offer_absent_is_chosen, call_payment,
+    call_refusal_absent_is_chosen, call_refusal_is_chosen, candidate_seat_return_absent_is_chosen,
     candidate_seat_return_is_chosen, capped_seat_count, capped_seat_value,
     card_is_visible_by_reveal_or_default, check_is_free, check_is_offered,
     check_offer_absent_is_chosen, check_refusal_absent_is_chosen, check_refusal_is_chosen,
@@ -8952,4 +8952,24 @@ fn legal_actions_return_is_chosen_exactly_when_seated() {
     // yield the same empty action list).
     assert!(legal_actions_return_is_chosen(true));
     assert!(!legal_actions_return_is_chosen(false));
+}
+
+#[test]
+fn automatic_action_options_lookup_is_chosen_exactly_when_seated() {
+    // The Verus contract (#79) pins the
+    // automatic-action options-lookup step
+    // being chosen to exactly a seated
+    // seat. These cases pin the same
+    // answer at the API the Hold'em module
+    // calls for its lookup gating in
+    // `GameModule::automatic_action`,
+    // where no refusal branch sits above
+    // the step: a seated seat always looks
+    // up its exact options, and an
+    // unseated seat is never chosen (the
+    // call site then looks up defensively
+    // so `legal_options` keeps its
+    // existing empty-options refusal).
+    assert!(automatic_action_options_lookup_is_chosen(true));
+    assert!(!automatic_action_options_lookup_is_chosen(false));
 }
