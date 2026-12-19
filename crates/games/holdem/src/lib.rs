@@ -4082,15 +4082,47 @@ impl Holdem {
         // this matches the previous all-stacks-zero scan,
         // folded seats' chips excluded either way.
         let all_in = dekki_ledger::showdown_is_all_in(count_u64(state.can_act().len()));
-        let result = evaluate_showdown(
-            &contenders,
-            &hole,
-            &board,
-            state.button,
-            state.river_aggressor,
-            all_in,
-            state.seats(),
-        )?;
+        // The showdown evaluation step is gated by the
+        // Verus-proved `showdown_evaluation_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so evaluating
+        // the contenders' hole hands against the board
+        // keys on the proved predicate rather than the
+        // bare board-complete half, whose exact value
+        // it is. The board-refusal branch above returns
+        // for an incomplete board, so that half is
+        // necessarily true here and the evaluation
+        // decision is unchanged. The gate's not-chosen
+        // arm is unreachable here and evaluates
+        // defensively.
+        let result = if dekki_ledger::showdown_evaluation_is_chosen(board_complete) {
+            evaluate_showdown(
+                &contenders,
+                &hole,
+                &board,
+                state.button,
+                state.river_aggressor,
+                all_in,
+                state.seats(),
+            )?
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "showdown-evaluation gate fell through: \
+                 board_complete={board_complete}"
+            );
+            evaluate_showdown(
+                &contenders,
+                &hole,
+                &board,
+                state.button,
+                state.river_aggressor,
+                all_in,
+                state.seats(),
+            )?
+        };
         let contributions: Vec<(Seat, u64)> = (1..=state.seats())
             .map(|n| (Seat(n), state.contribution[State::idx(Seat(n))]))
             .collect();
