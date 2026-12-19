@@ -2912,8 +2912,12 @@ mod tests {
             expected_state_version: 0,
             authority_epoch: 3,
             expected_turn_token: 0,
-            command: Some(apply_command_request::Command::SetTurnTimer(
-                dekki_proto::v1::SetTurnTimer { seconds: Some(30) },
+            // SetReady commits mid-hand without moving the turn
+            // (SetTurnTimer is between-hands only and would be
+            // refused HandInProgress), leaving the same computer
+            // turn waiting at the head.
+            command: Some(apply_command_request::Command::SetReady(
+                dekki_proto::v1::SetReady { ready: true },
             )),
         };
         service
