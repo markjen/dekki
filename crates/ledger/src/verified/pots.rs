@@ -17517,3 +17517,50 @@ verus! {
         seat_count_valid
     }
 }
+
+/// Whether the button-draw step is chosen in
+/// the Hold'em module's `GameModule::deal`:
+/// exactly when the seat count is valid
+/// (`seat_count_valid`), so this step draws
+/// the button seat for the hand. The
+/// wrong-seat-count refusal branch above it
+/// in `deal` returns for an invalid seat
+/// count, so that half is necessarily true
+/// when this step runs and the button-draw
+/// step is always chosen. An invalid seat
+/// count never draws the button. The
+/// Hold'em module calls this for its
+/// production button-draw gating decision,
+/// so drawing the button keys on the proved
+/// predicate directly rather than the bare
+/// seat-count-valid half. It follows
+/// [`deal_equal_stacks_is_chosen`], the
+/// equal-stacks gate immediately above this
+/// step in `deal`; within `deal` the config
+/// validation, the wrong-seat-count refusal
+/// and its absent branch, and the
+/// equal-stacks step above this step are
+/// already gated, so this is the first
+/// ungated step.
+#[cfg(not(dekki_verus))]
+pub const fn deal_button_draw_is_chosen(seat_count_valid: bool) -> bool {
+    seat_count_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the button-draw step
+// being chosen to exactly a valid seat count (which
+// the wrong-seat-count refusal branch above it in
+// the Hold'em module's `deal` has established by
+// returning for an invalid seat count) — chosen
+// when the seat count is valid, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_button_draw_is_chosen(seat_count_valid: bool)
+        -> (result: bool)
+        ensures
+            result == seat_count_valid,
+    {
+        seat_count_valid
+    }
+}
