@@ -4274,7 +4274,32 @@ impl Holdem {
                         .ok_or(Error::Overflow)?;
             }
         }
-        state.contribution = [0; MAX_SEATS];
+        // The contribution-clear step is gated by the
+        // Verus-proved
+        // `showdown_contribution_clear_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so clearing
+        // every seat's `contribution` after the awards
+        // are applied keys on the proved predicate
+        // rather than the bare board-complete half,
+        // whose exact value it is. The board-refusal
+        // branch above returns for an incomplete
+        // board, so that half is necessarily true here
+        // and the clearing decision is unchanged. The
+        // gate's not-chosen arm is unreachable here
+        // and clears defensively.
+        if dekki_ledger::showdown_contribution_clear_is_chosen(board_complete) {
+            state.contribution = [0; MAX_SEATS];
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "contribution-clear gate fell through: \
+                 board_complete={board_complete}"
+            );
+            state.contribution = [0; MAX_SEATS];
+        }
         state.street_bet = [0; MAX_SEATS];
         state.current_bet = 0;
         state.turn = None;
