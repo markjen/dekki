@@ -721,10 +721,20 @@ const HandView$json = {
       '6': '.dekki.card.v1.MemberAmount',
       '10': 'handContributions'
     },
+    {
+      '1': 'acting_seat_number',
+      '3': 17,
+      '4': 1,
+      '5': 13,
+      '9': 2,
+      '10': 'actingSeatNumber',
+      '17': true
+    },
   ],
   '8': [
     {'1': '_acting_member_id'},
     {'1': '_turn_deadline_unix_ms'},
+    {'1': '_acting_seat_number'},
   ],
 };
 
@@ -744,8 +754,9 @@ final $typed_data.Uint8List handViewDescriptor = $convert.base64Decode(
     'FtZVJ1bklkEjYKFXR1cm5fZGVhZGxpbmVfdW5peF9tcxgOIAEoBEgBUhJ0dXJuRGVhZGxpbmVV'
     'bml4TXOIAQESKgoRZm9sZGVkX21lbWJlcl9pZHMYDyADKAlSD2ZvbGRlZE1lbWJlcklkcxJKCh'
     'JoYW5kX2NvbnRyaWJ1dGlvbnMYECADKAsyGy5kZWtraS5jYXJkLnYxLk1lbWJlckFtb3VudFIR'
-    'aGFuZENvbnRyaWJ1dGlvbnNCEwoRX2FjdGluZ19tZW1iZXJfaWRCGAoWX3R1cm5fZGVhZGxpbm'
-    'VfdW5peF9tcw==');
+    'aGFuZENvbnRyaWJ1dGlvbnMSMQoSYWN0aW5nX3NlYXRfbnVtYmVyGBEgASgNSAJSEGFjdGluZ1'
+    'NlYXROdW1iZXKIAQFCEwoRX2FjdGluZ19tZW1iZXJfaWRCGAoWX3R1cm5fZGVhZGxpbmVfdW5p'
+    'eF9tc0IVChNfYWN0aW5nX3NlYXRfbnVtYmVy');
 
 @$core.Deprecated('Use legalActionDescriptor instead')
 const LegalAction$json = {

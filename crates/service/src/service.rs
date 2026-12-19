@@ -1900,7 +1900,27 @@ where
             active_hand: state.flow.as_ref().and_then(|flow| {
                 let rules = state.selected_rules.as_ref()?;
                 let run_id = state.game_run_id.as_ref()?;
-                flow.hand_view(viewer_member, rules, run_id)
+                let mut hand = flow.hand_view(viewer_member, rules, run_id)?;
+                // The flow names a computer actor's table seat from
+                // its reserved id; a member actor's table seat comes
+                // from the seat map (#1564), so clients can ring the
+                // acting seat whichever kind of player holds it.
+                if hand.acting_seat_number.is_none() {
+                    hand.acting_seat_number = hand
+                        .acting_member_id
+                        .as_deref()
+                        .and_then(|id| id.parse::<u64>().ok())
+                        .and_then(|acting| {
+                            state.seating.as_ref().and_then(|seating| {
+                                seating
+                                    .seats()
+                                    .iter()
+                                    .position(|seat| seat.is_some_and(|member| member.0 == acting))
+                                    .map(|index| index as u32 + 1)
+                            })
+                        });
+                }
+                Some(hand)
             }),
             join_code: if viewer_member == lifecycle.owner() {
                 let code = self.open_join_code(table, state);
@@ -3807,6 +3827,12 @@ mod tests {
         assert_eq!(hand.hand_id, "hand-9");
         let acting_id = hand.acting_member_id.expect("a member is to act");
         let acting: u64 = acting_id.parse().expect("a numeric member ID");
+        // Members were seated at their own numbers above, so the
+        // projection names the acting member's table seat (#1564).
+        assert_eq!(
+            hand.acting_seat_number,
+            Some(u32::try_from(acting).expect("small seat"))
+        );
         let actor = if acting == 1 {
             &owner
         } else {

@@ -87,6 +87,9 @@ unauthenticated.
   (whether the viewer blocked this member, #71; the reverse is never
   revealed).
 - **`HandView`** — `hand_id`, `rules`, `stage`, `acting_member_id`,
+  `acting_seat_number` (the acting player's table seat, member or
+  computer, so clients can ring that seat; absent when nobody is to
+  act and from older servers),
   `own_cards`, `board`, `current_play`, `legal_actions`, `pots`,
   `shuffle_commitment` (commitment only, never the order),
   `street_commitments`, `scores`, `game_run_id`. The `stage` vocabulary

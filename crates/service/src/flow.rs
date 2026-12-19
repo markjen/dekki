@@ -1819,6 +1819,7 @@ impl FlowState {
 /// The hand-view fields every game shares.
 struct CommonView {
     acting_member_id: Option<String>,
+    acting_seat_number: Option<u32>,
     own_cards: Vec<ProtoCard>,
     board: Vec<ProtoCard>,
 }
@@ -1829,10 +1830,14 @@ fn common_view(
     viewer_seat: Option<Seat>,
     acting_seat: Option<Seat>,
 ) -> CommonView {
+    let acting_member = acting_seat.and_then(|seat| state.member_at(seat));
     CommonView {
-        acting_member_id: acting_seat
-            .and_then(|seat| state.member_at(seat))
-            .map(|member| member.0.to_string()),
+        acting_member_id: acting_member.map(|member| member.0.to_string()),
+        // A computer actor's table seat is the seat its reserved id
+        // names (#1564); the flow does not know a member actor's
+        // table seat (flow seats are compacted, table seats can have
+        // gaps), so the session projection fills that case in.
+        acting_seat_number: acting_member.and_then(computer_seat).map(u32::from),
         own_cards: viewer_seat
             .map(|seat| sorted_cards(cards.cards_in(Zone::Hand(seat))))
             .unwrap_or_default(),
@@ -1918,6 +1923,7 @@ fn hearts_view(
         rules: Some(rules.clone()),
         stage: stage.to_owned(),
         acting_member_id: common.acting_member_id,
+        acting_seat_number: common.acting_seat_number,
         own_cards: common.own_cards,
         board: common.board,
         current_play: trick_play(state, &hand_state.trick),
@@ -2025,6 +2031,7 @@ fn euchre_view(
         rules: Some(rules.clone()),
         stage: stage.to_owned(),
         acting_member_id: common.acting_member_id,
+        acting_seat_number: common.acting_seat_number,
         own_cards: common.own_cards,
         board: common.board,
         current_play: trick_play(state, &hand_state.trick),
@@ -2108,6 +2115,7 @@ fn big_two_view(
         rules: Some(rules.clone()),
         stage: stage.to_owned(),
         acting_member_id: common.acting_member_id,
+        acting_seat_number: common.acting_seat_number,
         own_cards: common.own_cards,
         board: common.board,
         current_play,
@@ -2272,6 +2280,7 @@ fn holdem_view(
         rules: Some(rules.clone()),
         stage: stage.to_owned(),
         acting_member_id: common.acting_member_id,
+        acting_seat_number: common.acting_seat_number,
         own_cards: common.own_cards,
         board: common.board,
         current_play: vec![],
@@ -3032,6 +3041,27 @@ mod public_card_tests {
             let mut steps = 0;
             while !flow.run.is_complete() {
                 let acting = flow.run.acting_seat().expect("a seat acts");
+                // The hand view names a computer actor's table seat
+                // (3, 5, 9 — not the compacted flow seat) so clients
+                // can ring that chip (#1564); a member actor's table
+                // seat is the session projection's to fill.
+                let rules = GameRules {
+                    game: ProtoGame::BigTwo as i32,
+                    rules_version: BigTwo::RULES_VERSION.to_string(),
+                    settings: None,
+                };
+                assert_eq!(
+                    flow.hand_view(MemberId(10), &rules, "run-1")
+                        .expect("a hand is dealt")
+                        .acting_seat_number,
+                    match acting {
+                        Seat(1) => None,
+                        Seat(2) => Some(3),
+                        Seat(3) => Some(5),
+                        _ => Some(9),
+                    },
+                    "seed {seed}"
+                );
                 let (seat, action) = match flow.computer_action() {
                     Some(pair) => {
                         assert_ne!(pair.0, Seat(1), "never drives the human");
