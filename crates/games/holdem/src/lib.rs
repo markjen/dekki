@@ -4379,7 +4379,32 @@ impl Holdem {
             );
             state.turn = None;
         }
-        state.phase = Phase::Complete;
+        // The phase-complete step is gated by the
+        // Verus-proved
+        // `showdown_phase_complete_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so completing
+        // `phase` after the turn is
+        // cleared keys on the proved predicate rather
+        // than the bare board-complete half, whose
+        // exact value it is. The board-refusal branch
+        // above returns for an incomplete board, so
+        // that half is necessarily true here and the
+        // completing decision is unchanged. The gate's
+        // not-chosen arm is unreachable here and
+        // completes defensively.
+        if dekki_ledger::showdown_phase_complete_is_chosen(board_complete) {
+            state.phase = Phase::Complete;
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "phase-complete gate fell through: \
+                 board_complete={board_complete}"
+            );
+            state.phase = Phase::Complete;
+        }
         state.outcome = Some(Outcome::Showdown(Showdown {
             pots: pot_list.clone(),
             awards: awards.clone(),
