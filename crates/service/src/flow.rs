@@ -66,7 +66,7 @@ use std::collections::BTreeMap;
 
 use dekki_game_bigtwo::{
     Action as BigTwoAction, BigTwo, BigTwoConfig, BigTwoError, BigTwoState, Event as BigTwoEvent,
-    OpeningRule, hand_result,
+    OpeningRule, SeatView as BigTwoSeatView, choose_action as big_two_choose_action, hand_result,
 };
 use dekki_game_euchre::{
     Action as EuchreAction, Config as EuchreConfig, Error as EuchreError, Euchre,
@@ -1154,6 +1154,37 @@ impl GameRun {
             Self::BigTwo(flow) => acting_seat_for(flow, &BigTwo),
             Self::Holdem(flow) => acting_seat_for(flow, &Holdem),
         }
+    }
+
+    /// The computer move to apply now, if the acting seat is a computer
+    /// seat (#1564, `spec/ComputerSeats.tla`): the acting seat and its
+    /// [`TurnAction`], chosen by the game's pure strategy from that
+    /// seat's own view plus the engine's legal actions, so it sees no
+    /// other hand and no deck order. `computer_seats` are flow seats
+    /// (compacted `1..=seat_count`, as in [`FlowState`]), pinned for
+    /// the hand by the caller. The caller applies the action through
+    /// [`Self::apply_game`] like a human move — a real move with public
+    /// card events, not a timeout fallback — after its pacing delay
+    /// and turn-token check, which stay with the machine slice.
+    ///
+    /// `None` when no hand is in play, the hand is complete, the acting
+    /// seat is human, or the game has no computer strategy yet (Big Two
+    /// first; Hearts plugs in from #1563). Deterministic: repeated
+    /// calls on the same state return the same action.
+    #[must_use]
+    pub fn computer_action(&self, computer_seats: &[Seat]) -> Option<(Seat, TurnAction)> {
+        let Self::BigTwo(flow) = self else {
+            return None;
+        };
+        let seat = acting_seat_for(flow, &BigTwo)?;
+        if !computer_seats.contains(&seat) {
+            return None;
+        }
+        let (state, cards) = hand_of(flow)?;
+        let legal = BigTwo.legal_actions(state, cards, seat);
+        let view = BigTwoSeatView::new(state, cards, seat);
+        let action = big_two_choose_action(&view, &legal)?;
+        Some((seat, TurnAction::BigTwo(action)))
     }
 
     /// The dealer for the current or next hand; rotates each hand.
@@ -2819,5 +2850,84 @@ mod public_card_tests {
             assert!(step.public.is_empty());
             run = step.run;
         }
+    }
+
+    #[test]
+    fn computer_seats_play_a_whole_big_two_hand_through_apply_game() {
+        // #1564: every seat a computer; driving only computer_action +
+        // apply_game completes the hand legally (apply_game refuses an
+        // illegal move) with no stall, across seeded deals.
+        let computers = [Seat(1), Seat(2), Seat(3), Seat(4)];
+        for seed in 0..16u8 {
+            let mut run = deal(
+                Game::BigTwo,
+                ProtoGame::BigTwo,
+                BigTwo::RULES_VERSION,
+                4,
+                seed,
+            );
+            // Deterministic: same state, same choice.
+            assert_eq!(
+                run.computer_action(&computers),
+                run.computer_action(&computers)
+            );
+            let mut steps = 0;
+            while let Some((seat, action)) = run.computer_action(&computers) {
+                assert_eq!(Some(seat), run.acting_seat());
+                run = run
+                    .apply_game(seat, &action, &mut RequestEntropy::from_seed([0; 32]))
+                    .expect("the computer move is legal")
+                    .run;
+                steps += 1;
+                assert!(steps < 500, "seed {seed}: hand stalls");
+            }
+            assert!(run.is_complete(), "seed {seed}: hand completes");
+            assert!(run.winner().is_some(), "seed {seed}: a winner");
+        }
+    }
+
+    #[test]
+    fn computer_action_stops_at_a_human_seat_and_other_games() {
+        // #1564: a mixed table drives computers until the human's turn,
+        // then offers nothing; no hand and other games offer nothing.
+        let rules = GameRules {
+            game: ProtoGame::BigTwo as i32,
+            rules_version: BigTwo::RULES_VERSION.to_string(),
+            settings: None,
+        };
+        let run = GameRun::new(Game::BigTwo, &rules).expect("Big Two rules");
+        assert_eq!(run.computer_action(&[Seat(1)]), None, "no hand dealt");
+
+        let mut run = deal(Game::BigTwo, ProtoGame::BigTwo, BigTwo::RULES_VERSION, 4, 3);
+        let human = run.acting_seat().expect("a seat acts");
+        let computers: Vec<Seat> = (1..=4u8).map(Seat).filter(|s| *s != human).collect();
+        assert_eq!(run.computer_action(&computers), None, "human to act");
+        // The human plays the computer's would-be move; then computers
+        // drive until the human is to act again or the hand completes.
+        let (_, action) = run
+            .computer_action(&[human])
+            .expect("the acting seat as computer");
+        run = run
+            .apply_game(human, &action, &mut RequestEntropy::from_seed([0; 32]))
+            .expect("legal")
+            .run;
+        while let Some((seat, action)) = run.computer_action(&computers) {
+            assert_ne!(seat, human);
+            run = run
+                .apply_game(seat, &action, &mut RequestEntropy::from_seed([0; 32]))
+                .expect("legal")
+                .run;
+        }
+        assert!(
+            run.is_complete() || run.acting_seat() == Some(human),
+            "stops only at the human or completion"
+        );
+
+        let hearts = deal(Game::Hearts, ProtoGame::Hearts, Hearts::RULES_VERSION, 4, 3);
+        assert_eq!(
+            hearts.computer_action(&[Seat(1), Seat(2), Seat(3), Seat(4)]),
+            None,
+            "Hearts strategy plugs in from #1563"
+        );
     }
 }
