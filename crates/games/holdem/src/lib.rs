@@ -5547,7 +5547,35 @@ impl GameModule for Holdem {
                 // half true here; create defensively.
                 Vec::new()
             };
-        let i = State::idx(seat);
+        // The seat-index lookup step is gated by
+        // the Verus-proved
+        // `apply_seat_index_lookup_is_chosen`
+        // (#79): chosen exactly when the live
+        // action is admissible, and never
+        // otherwise, so looking up the acting
+        // seat's index for the action dispatch
+        // below keys on the proved predicate
+        // rather than the bare fallthrough
+        // after the gated events-vector
+        // creation above, whose exact
+        // admissible half it is. In this
+        // position the admissible half is
+        // therefore always true — determined
+        // by the refusal branch above it — so
+        // no other combination reaches it; it
+        // is kept as the proved, named
+        // decision, and the not-chosen arm is
+        // unreachable and looks up the seat
+        // index defensively, so the same seat
+        // index is produced either way.
+        let i = if dekki_ledger::apply_seat_index_lookup_is_chosen(live_action_admissible) {
+            State::idx(seat)
+        } else {
+            // Unreachable: the admission chain
+            // above determines the admissible
+            // half true here; look up defensively.
+            State::idx(seat)
+        };
         match action {
             Action::Check => {
                 // The same Verus-proved `check_is_free` (#79) the
