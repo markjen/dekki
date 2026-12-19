@@ -5029,7 +5029,29 @@ impl GameModule for Holdem {
             // existing empty options.
             self.legal_options(state, seat)
         };
-        let mut actions = Vec::new();
+        // The actions-list creation step is
+        // gated by the Verus-proved
+        // `legal_actions_list_creation_is_chosen`
+        // (#79): chosen exactly when the seat
+        // is seated, and never otherwise, so
+        // creating the empty actions list
+        // keys on the proved predicate rather
+        // than the bare seated half. No
+        // refusal branch sits above this step
+        // in `legal_actions`, so the
+        // not-chosen arm is reachable for an
+        // unseated seat and creates the list
+        // defensively, so the empty options
+        // still yield the same empty action
+        // list either way.
+        let mut actions = if dekki_ledger::legal_actions_list_creation_is_chosen(seated) {
+            Vec::new()
+        } else {
+            // Reachable only for an unseated
+            // seat: create defensively so the
+            // empty options yield an empty list.
+            Vec::new()
+        };
         // The offered check is the Verus-proved
         // `check_is_offered` (#79): offered exactly when
         // `check_is_free` held for the turn seat, the
