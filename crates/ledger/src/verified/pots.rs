@@ -17429,3 +17429,45 @@ verus! {
         board_complete
     }
 }
+
+/// Whether the standard-deck step is chosen in
+/// the Hold'em module's `GameModule::composition`:
+/// exactly when the deck holds the standard
+/// 52 cards (`deck_count`), so this step returns
+/// that deck as the hand's composition.
+/// `Card::standard_deck` builds exactly the
+/// 52-card deck, so the count is necessarily 52
+/// when this step runs and the standard-deck
+/// step is always chosen. A deck of any other
+/// size is never chosen as the standard deck.
+/// The Hold'em module calls this for its
+/// production standard-deck gating decision, so
+/// returning the composition keys on the proved
+/// predicate directly rather than the bare
+/// deck count. It follows
+/// [`showdown_success_return_is_chosen`], the
+/// success-return gate at the end of
+/// `Holdem::showdown`, the function before
+/// `composition` in the module.
+#[cfg(not(dekki_verus))]
+pub const fn composition_standard_deck_is_chosen(deck_count: u64) -> bool {
+    deck_count == 52
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the standard-deck step
+// being chosen to exactly a 52-card deck (which
+// `Card::standard_deck` in the Hold'em module's
+// `composition` has established by building the
+// standard deck) — chosen when the deck count is
+// 52, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn composition_standard_deck_is_chosen(deck_count: u64)
+        -> (result: bool)
+        ensures
+            result == (deck_count == 52),
+    {
+        deck_count == 52
+    }
+}
