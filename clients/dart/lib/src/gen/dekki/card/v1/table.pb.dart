@@ -1622,6 +1622,7 @@ class SessionView extends $pb.GeneratedMessage {
     $core.Iterable<SavedRunScore>? savedRunScores,
     $core.int? turnTimerSeconds,
     ChipLimits? chipLimits,
+    $core.Iterable<$core.int>? computerSeats,
   }) {
     final $result = create();
     if (sessionId != null) {
@@ -1684,6 +1685,9 @@ class SessionView extends $pb.GeneratedMessage {
     if (chipLimits != null) {
       $result.chipLimits = chipLimits;
     }
+    if (computerSeats != null) {
+      $result.computerSeats.addAll(computerSeats);
+    }
     return $result;
   }
   SessionView._() : super();
@@ -1741,6 +1745,8 @@ class SessionView extends $pb.GeneratedMessage {
         19, _omitFieldNames ? '' : 'turnTimerSeconds', $pb.PbFieldType.OU3)
     ..aOM<ChipLimits>(20, _omitFieldNames ? '' : 'chipLimits',
         subBuilder: ChipLimits.create)
+    ..p<$core.int>(
+        21, _omitFieldNames ? '' : 'computerSeats', $pb.PbFieldType.KU3)
     ..hasRequiredFields = false;
 
   @$core.Deprecated('Using this can add significant overhead to your binary. '
@@ -2024,6 +2030,14 @@ class SessionView extends $pb.GeneratedMessage {
   void clearChipLimits() => clearField(20);
   @$pb.TagNumber(20)
   ChipLimits ensureChipLimits() => $_ensure(19);
+
+  /// The seat numbers (1-based, in seat order) held by computer
+  /// players (#1563, #1564, spec/ComputerSeats.tla). A computer seat
+  /// holds no member, so it never appears in `members`; clients mark
+  /// these seats as computer players. Empty when every seat is a
+  /// member or open, and absent from a server that predates the field.
+  @$pb.TagNumber(21)
+  $core.List<$core.int> get computerSeats => $_getList(20);
 }
 
 /// The table's chip limits (#100, `dekki_ledger::Limits`). Every amount

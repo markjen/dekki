@@ -255,6 +255,12 @@ message SessionView {
   // commit; absent from a server that predates the field, in which
   // case the client skips the limit checks and relies on the refusal.
   ChipLimits chip_limits = 20;
+  // The seat numbers (1-based, in seat order) held by computer
+  // players (#1563, #1564, spec/ComputerSeats.tla). A computer seat
+  // holds no member, so it never appears in `members`; clients mark
+  // these seats as computer players. Empty when every seat is a
+  // member or open, and absent from a server that predates the field.
+  repeated uint32 computer_seats = 21;
 }
 
 // The table's chip limits (#100, `dekki_ledger::Limits`). Every amount
