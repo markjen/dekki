@@ -17669,3 +17669,59 @@ verus! {
         configured_deal_admissible
     }
 }
+
+/// Whether the handoff step is chosen in
+/// the Hold'em module's
+/// `GameModule::deal_with_stacks`: exactly
+/// when the configured deal is admissible
+/// (`configured_deal_admissible`), so this
+/// step hands the drawn button, the real
+/// stacks, and the entropy to
+/// `deal_with_button` and returns its
+/// result. The configured-deal refusal
+/// branch above it in `deal_with_stacks`
+/// returns for an inadmissible configured
+/// deal, so that half is necessarily true
+/// when this step runs and the handoff
+/// step is always chosen. An inadmissible
+/// configured deal never hands off to
+/// `deal_with_button`. The Hold'em module
+/// calls this for its production handoff
+/// gating decision, so handing off keys on
+/// the proved predicate directly rather
+/// than the bare
+/// configured-deal-admissible half. It
+/// follows
+/// [`deal_with_stacks_button_draw_is_chosen`],
+/// the button-draw gate immediately above
+/// this step in `deal_with_stacks`; within
+/// `deal_with_stacks` the config, seat
+/// count, stacks, eligibility, player
+/// count, admissibility, refusal, and
+/// button-draw steps above this step are
+/// already gated, so this final handoff is
+/// the first ungated step.
+#[cfg(not(dekki_verus))]
+pub const fn deal_with_stacks_handoff_is_chosen(configured_deal_admissible: bool) -> bool {
+    configured_deal_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the deal-with-stacks
+// handoff step being chosen to exactly an
+// admissible configured deal (which the
+// configured-deal refusal branch above it in the
+// Hold'em module's `deal_with_stacks` has
+// established by returning for an inadmissible
+// configured deal) — chosen when the configured
+// deal is admissible, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_with_stacks_handoff_is_chosen(configured_deal_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == configured_deal_admissible,
+    {
+        configured_deal_admissible
+    }
+}
