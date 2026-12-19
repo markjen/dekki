@@ -92,8 +92,9 @@ use dekki_ledger::{
     heads_up_first_actor_is_chosen, hole_card_count, hole_card_evaluation_absent_is_chosen,
     hole_card_evaluation_is_chosen, hole_hand_is_complete, hole_hand_refusal_absent_is_chosen,
     hole_hand_refusal_is_chosen, illegal_action_refusal_is_chosen,
-    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen, is_fold_win,
-    is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
+    invalid_blinds_refusal_is_chosen, invalid_starting_stack_refusal_is_chosen,
+    is_complete_phase_complete_check_is_chosen, is_fold_win, is_heads_up, is_new_level,
+    is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
     layer_amount, layer_is_refunded, layer_refund_absent_is_chosen,
     legal_actions_list_creation_is_chosen, legal_actions_options_lookup_is_chosen,
@@ -9207,4 +9208,25 @@ fn apply_ok_transition_construction_is_chosen_exactly_when_live_action_admissibl
     // the same way either way).
     assert!(apply_ok_transition_construction_is_chosen(true));
     assert!(!apply_ok_transition_construction_is_chosen(false));
+}
+
+#[test]
+fn is_complete_phase_complete_check_is_chosen_exactly_when_phase_complete() {
+    // The Verus contract (#79) pins the
+    // `is_complete` phase-complete
+    // check step being chosen to
+    // exactly a complete phase. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls for
+    // its phase-check gating in
+    // `GameModule::is_complete`: a
+    // complete phase always computes
+    // the check, and an incomplete one
+    // is never chosen (the check site
+    // then computes the same check
+    // defensively so `is_complete`
+    // answers the same way either
+    // way).
+    assert!(is_complete_phase_complete_check_is_chosen(true));
+    assert!(!is_complete_phase_complete_check_is_chosen(false));
 }
