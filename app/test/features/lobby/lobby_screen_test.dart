@@ -160,6 +160,53 @@ void main() {
     },
   );
 
+  testWidgets('Big Two leader adds and removes computer seats (#1564)', (
+    tester,
+  ) async {
+    // The add/remove control test below stages the default Hearts
+    // rules; the Big Two host controls the acceptance criteria name
+    // (host fills empty seats with computers before the run) get the
+    // same pin under Big Two rules.
+    final transport = _Transport()
+      ..rules = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(),
+      )
+      ..members = _members(seated: 1)
+      ..computerSeats = [2];
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    expect(find.text('Big Two · 4 seats'), findsOneWidget);
+    expect(find.text('Seat 2 · Computer'), findsOneWidget);
+    // Open seats offer Add computer; the computer seat offers Remove.
+    expect(find.text('Add computer'), findsNWidgets(2));
+    expect(find.text('Remove'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('lobby-add-computer-3')));
+    await tester.pumpAndSettle();
+    expect(commands.submitted, hasLength(1));
+    expect(
+      commands.submitted.single.whichCommand(),
+      ApplyCommandRequest_Command.addComputerSeat,
+    );
+    expect(commands.submitted.single.addComputerSeat.seatNumber, 3);
+
+    await tester.tap(find.byKey(const ValueKey('lobby-remove-computer-2')));
+    await tester.pumpAndSettle();
+    expect(commands.submitted, hasLength(2));
+    expect(
+      commands.submitted.last.whichCommand(),
+      ApplyCommandRequest_Command.removeComputerSeat,
+    );
+    expect(commands.submitted.last.removeComputerSeat.seatNumber, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('leader adds and removes computer seats (#1563)', (tester) async {
     final transport = _Transport()
       ..members = _members(seated: 1)
