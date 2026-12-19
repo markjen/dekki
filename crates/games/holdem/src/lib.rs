@@ -4623,6 +4623,21 @@ impl GameModule for Holdem {
             );
             vec![config.starting_stack; usize::from(seats)]
         };
+        // The button-draw step is gated by the
+        // Verus-proved `deal_button_draw_is_chosen`
+        // (#79): chosen exactly when the seat count
+        // is valid, and never otherwise, so drawing
+        // the button seat keys on the proved
+        // predicate rather than the bare
+        // seat-count-valid half, whose exact value
+        // it is. The wrong-seat-count refusal branch
+        // above returns for an invalid seat count,
+        // so that half is necessarily true here and
+        // the drawing decision is unchanged. The
+        // gate's not-chosen arm is unreachable here
+        // and draws the button defensively, so
+        // exactly one entropy draw happens either
+        // way.
         // The drawn offset becomes a seat number through
         // the Verus-proved `seat_number_from_index`
         // (#79): seats are one-based, so offset zero is
@@ -4631,9 +4646,23 @@ impl GameModule for Holdem {
         // A missing draw falls back through the
         // Verus-proved `drawn_offset_or_first` (#79) to
         // offset zero, the first seat.
-        let button = Seat(seat_u8(dekki_ledger::seat_number_from_index(
-            dekki_ledger::drawn_offset_or_first(uniform_below(entropy, u64::from(seats))),
-        )));
+        let button = if dekki_ledger::deal_button_draw_is_chosen(seat_count_valid) {
+            Seat(seat_u8(dekki_ledger::seat_number_from_index(
+                dekki_ledger::drawn_offset_or_first(uniform_below(entropy, u64::from(seats))),
+            )))
+        } else {
+            // Unreachable: the wrong-seat-count
+            // refusal branch above returns for an
+            // invalid seat count.
+            debug_assert!(
+                false,
+                "button-draw gate fell through: \
+                 seat_count_valid={seat_count_valid}"
+            );
+            Seat(seat_u8(dekki_ledger::seat_number_from_index(
+                dekki_ledger::drawn_offset_or_first(uniform_below(entropy, u64::from(seats))),
+            )))
+        };
         self.deal_with_button(config, seats, button, &stacks, entropy)
     }
 

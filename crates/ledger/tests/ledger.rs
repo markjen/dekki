@@ -57,7 +57,7 @@ use dekki_ledger::{
     current_pots_decomposed_return_is_chosen, current_pots_decomposition_is_chosen,
     current_pots_empty_fallback_is_chosen, current_pots_winners_clear_is_chosen,
     current_pots_winners_clearing_is_chosen, current_pots_winners_clearing_iteration_is_chosen,
-    dead_button_refusal_is_chosen, deal_equal_stacks_is_chosen,
+    dead_button_refusal_is_chosen, deal_button_draw_is_chosen, deal_equal_stacks_is_chosen,
     deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
     deal_wrong_seat_count_refusal_absent_is_chosen, deal_wrong_seat_count_refusal_is_chosen,
     decompose_entry_bad_seat_refusal_is_chosen, decompose_entry_duplicate_refusal_is_chosen,
@@ -8794,4 +8794,20 @@ fn deal_equal_stacks_is_chosen_exactly_when_seat_count_valid() {
     // never does.
     assert!(deal_equal_stacks_is_chosen(true));
     assert!(!deal_equal_stacks_is_chosen(false));
+}
+
+#[test]
+fn deal_button_draw_is_chosen_exactly_when_seat_count_valid() {
+    // The Verus contract (#79) pins the deal
+    // button-draw step being chosen to exactly
+    // a valid seat count. These cases pin the
+    // same answer at the API the Hold'em module
+    // calls for its button-draw gating in
+    // `GameModule::deal`, where the
+    // wrong-seat-count refusal branch returns
+    // for an invalid seat count: a valid seat
+    // count always draws the button seat, and
+    // an invalid seat count never does.
+    assert!(deal_button_draw_is_chosen(true));
+    assert!(!deal_button_draw_is_chosen(false));
 }
