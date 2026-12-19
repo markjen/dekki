@@ -32,9 +32,9 @@
 //!   for it. That sheds queen danger, creates voids, and unloads high
 //!   hearts without a hand-written rule per case.
 //! - **Following** ducks under the current trick winner with the
-//!   highest card that still loses, drops the queen on the ace or king
-//!   of spades (or on any point-free spade trick), and sheds high cards
-//!   on tricks that carry no points.
+//!   highest card that still loses, drops the queen only on the ace or
+//!   king of spades, and sheds high cards on tricks that carry no
+//!   points.
 //! - **Discarding** (void in the led suit) sheds the queen first, then
 //!   the ace and king of spades while the queen is still out, then the
 //!   highest heart.
@@ -46,7 +46,9 @@
 //!   the total is large enough to matter, the strategy stops feeding
 //!   that seat points — including points shed into a trick that seat,
 //!   still to act behind, could overtake — and tries to take a point
-//!   itself; when it has taken every point itself and still holds
+//!   itself, winning a point trick with its highest card when the
+//!   threat behind could otherwise overtake a duck or a low winner;
+//!   when it has taken every point itself and still holds
 //!   the high cards to keep winning, it plays to take the rest.
 
 use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
@@ -438,6 +440,18 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         };
     }
     let beats_winner = rank_value(card) > rank_value(winner_card);
+    if threat_can_overtake && trick_points > 0 {
+        // A point trick the moon threat behind could still overtake:
+        // ducking, or winning low and hoping to be overtaken, hands
+        // the threat the points and keeps the shot alive. Win it as
+        // high as possible instead, taking a point to stop the shot;
+        // a duck is only the fallback when no winner is held.
+        return if beats_winner {
+            900 + rank_value(card)
+        } else {
+            -200 + rank_value(card)
+        };
+    }
     if !beats_winner {
         // Ducking under the winner: shed the highest card that still
         // loses, so high cards leave on someone else's trick. This is
@@ -945,6 +959,48 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn wins_a_point_trick_high_when_a_moon_threat_behind_could_overtake() {
+        // Seat 2 has taken every point so far (10) and is still to act
+        // behind this seat on a heart trick. Ducking, or winning with
+        // the nine and hoping to be overtaken, lets seat 2 collect
+        // the points; the king wins as high as possible instead.
+        let mut v = view(vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![
+            (Seat(4), card(Rank::Five, Suit::Hearts)),
+            (Seat(3), card(Rank::Three, Suit::Hearts)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Without the threat, the same trick is ducked under as usual.
+        v.taken_points = [0, 10, 1, 0];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Four, Suit::Hearts)))
+        );
+        // A threat known void in hearts cannot overtake, so duck too:
+        // seat 2 failed to follow hearts in a completed trick.
+        v.taken_points = [0, 10, 0, 0];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Hearts)),
+            (Seat(1), card(Rank::Six, Suit::Hearts)),
+            (Seat(2), card(Rank::Four, Suit::Clubs)),
+            (Seat(3), card(Rank::Seven, Suit::Hearts)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Four, Suit::Hearts)))
         );
     }
 
