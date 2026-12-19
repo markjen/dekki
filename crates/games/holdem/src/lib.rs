@@ -4017,7 +4017,33 @@ impl Holdem {
                     "hole hand refusal branch choice fell through: hole_hand_complete={hole_hand_complete}"
                 );
             }
-            let pair: [Card; 2] = hand.try_into().map_err(|_| Error::IllegalAction)?;
+            // The hole-hand conversion step is gated by
+            // the Verus-proved
+            // `showdown_hole_hand_conversion_is_chosen`
+            // (#79): chosen exactly when the hole hand is
+            // complete, and never otherwise, so converting
+            // the two hole cards to the fixed pair array
+            // keys on the proved predicate rather than the
+            // bare hole-hand-complete half, whose exact
+            // value it is. The hole-hand-refusal branch
+            // above returns for an incomplete hand, so that
+            // half is necessarily true here and the
+            // conversion decision is unchanged. The gate's
+            // not-chosen arm is unreachable here and
+            // converts defensively.
+            let pair: [Card; 2] =
+                if dekki_ledger::showdown_hole_hand_conversion_is_chosen(hole_hand_complete) {
+                    hand.try_into().map_err(|_| Error::IllegalAction)?
+                } else {
+                    // Unreachable: the hole-hand-refusal branch
+                    // above returns for an incomplete hand.
+                    debug_assert!(
+                        false,
+                        "hole-hand-conversion gate fell through: \
+                         hole_hand_complete={hole_hand_complete}"
+                    );
+                    hand.try_into().map_err(|_| Error::IllegalAction)?
+                };
             hole.push((seat, pair));
         }
         // The all-in showdown decision is the Verus-proved
