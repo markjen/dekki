@@ -1,6 +1,6 @@
-//! Seeded simulation for the Hearts computer player (#1563, first
-//! slice): the AI against three trivial-baseline bots, AI self-play,
-//! and replay determinism.
+//! Seeded simulation for the Hearts computer player (#1563): the AI
+//! against three trivial-baseline bots over hands and full matches,
+//! AI self-play, and replay determinism.
 //!
 //! The baseline is the starter-client bot (`clients/ts/src/hearts-bot.ts`,
 //! #96): lead low, follow suit low, shed points when void — explicitly
@@ -10,6 +10,7 @@
 
 use dekki_game_hearts::{
     Action, Hearts, HeartsRules, Phase, SeatView, choose_action, fold_hand, match_over, points,
+    winners,
 };
 use dekki_rules_core::{Card, DeterministicEntropy, GameModule, Seat, Suit, Zone};
 
@@ -198,6 +199,63 @@ fn ai_beats_three_baseline_bots_over_1000_hands() {
         lowest_rate > 0.38,
         "AI lowest rate {:.1}% should beat the 25% baseline materially",
         lowest_rate * 100.0
+    );
+}
+
+#[test]
+fn ai_wins_full_matches_against_three_baseline_bots() {
+    // The match-level half of the #1563 simulation criterion: over
+    // seeded full matches to the 100-point target, the AI (seat
+    // rotating per match) should finish as a match winner materially
+    // more often than the 25% chance line. A tie for lowest is a
+    // shared win under the pinned end-of-match rule, so wins are
+    // counted through `winners`, ties included; sole wins are printed
+    // alongside for the record.
+    let matches = 200u64;
+    let mut ai_wins = 0u64;
+    let mut ai_sole_wins = 0u64;
+    for match_index in 0..matches {
+        let ai_seat = (match_index % 4) as usize;
+        let mut ai_seats = [false; 4];
+        ai_seats[ai_seat] = true;
+        let mut match_scores = [0i32; 4];
+        let mut hand_number = 1u32;
+        loop {
+            let scores = play_hand(
+                110_000 + match_index * 100 + u64::from(hand_number),
+                hand_number,
+                match_scores,
+                ai_seats,
+            );
+            match_scores = fold_hand(match_scores, scores);
+            hand_number += 1;
+            if match_over(match_scores, 100) {
+                break;
+            }
+            assert!(hand_number <= 40, "match ends in a sane number of hands");
+        }
+        let match_winners = winners(match_scores);
+        if match_winners.contains(&Seat((ai_seat + 1) as u8)) {
+            ai_wins += 1;
+            if match_winners.len() == 1 {
+                ai_sole_wins += 1;
+            }
+        }
+    }
+    let win_rate = ai_wins as f64 / matches as f64;
+    println!(
+        "AI vs 3 baseline bots, {matches} full matches to 100: AI wins \
+         {ai_wins} ({:.1}%, {ai_sole_wins} sole)",
+        win_rate * 100.0
+    );
+    // Observed on these seeds: 70 of 200 matches won (35.0%, 69 sole).
+    // The threshold sits inside that rate, above the 25% chance line,
+    // so the test catches regressions, not noise; the seeds are
+    // fixed, so the run is deterministic.
+    assert!(
+        win_rate > 0.30,
+        "AI match win rate {:.1}% should beat the 25% baseline materially",
+        win_rate * 100.0
     );
 }
 
