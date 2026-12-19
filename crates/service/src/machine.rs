@@ -763,7 +763,9 @@ impl TableError {
                 | SeatingError::NotSeated
                 | SeatingError::NoFillAvailable
                 | SeatingError::RailWaiting
-                | SeatingError::NotEnoughSeated => StatusClass::FailedPrecondition,
+                | SeatingError::NotEnoughSeated
+                | SeatingError::NotComputer
+                | SeatingError::NoHumanSeated => StatusClass::FailedPrecondition,
             },
             Self::InvalidRules | Self::InvalidTurnTimer => StatusClass::InvalidArgument,
             Self::NotMember => StatusClass::PermissionDenied,

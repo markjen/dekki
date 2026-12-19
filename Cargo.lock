@@ -954,6 +954,7 @@ dependencies = [
  "dekki-rules-core",
  "proptest",
  "serde",
+ "serde_json",
  "stats_alloc",
  "thiserror",
 ]

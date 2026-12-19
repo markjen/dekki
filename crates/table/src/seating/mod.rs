@@ -3,6 +3,17 @@
 //! Join, presence and leadership belong to the lifecycle. Pass the current
 //! lifecycle from the same version-conditioned transaction to each operation.
 //! The caller stores seating changes under that transaction's head version.
+//!
+//! **Computer seats (#1564, `spec/ComputerSeats.tla`).** The host may
+//! fill an empty seat with a computer player, or empty it again, only
+//! between hands. A computer seat holds no member, but it counts as
+//! occupied: no member moves into it, rail fill skips it, and it counts
+//! toward the two-seat minimum. A hand still needs one seated member,
+//! so a table of computers alone never starts. The service drives a
+//! computer seat's turns; this module only records which seats are
+//! computers.
+
+use std::collections::BTreeSet;
 
 use crate::lifecycle::{
     Capability, Game, LifecycleAction, LifecycleError, MemberId, Phase, TableLifecycle, authorize,
@@ -38,9 +49,15 @@ pub enum SeatingError {
     /// Connected rail members must fill open seats before the hand starts.
     #[error("a connected rail member is waiting for an open seat")]
     RailWaiting,
-    /// The hand needs at least two seated members.
-    #[error("not enough seated members")]
+    /// The hand needs at least two occupied seats, members or computers.
+    #[error("not enough occupied seats")]
     NotEnoughSeated,
+    /// The seat does not hold a computer player.
+    #[error("seat does not hold a computer player")]
+    NotComputer,
+    /// A hand needs at least one seated member, not computers alone.
+    #[error("a hand needs at least one seated member")]
+    NoHumanSeated,
 }
 
 /// Whether `game` can use `count` seats: the one rule behind
@@ -60,6 +77,12 @@ pub(crate) const fn valid_seat_count(game: Game, count: u8) -> bool {
 pub struct Seating {
     game: Game,
     seats: Vec<Option<MemberId>>,
+    /// One-based seat numbers held by computer players. Each one is an
+    /// empty entry in `seats`. Skipped when empty, so a seat map with no
+    /// computer seats serializes exactly as it did before computer seats
+    /// existed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    computers: BTreeSet<u8>,
 }
 
 impl Seating {
@@ -74,7 +97,11 @@ impl Seating {
         }
         let mut seats = vec![None; usize::from(count)];
         seats[0] = Some(table.owner());
-        Ok(Self { game, seats })
+        Ok(Self {
+            game,
+            seats,
+            computers: BTreeSet::new(),
+        })
     }
 
     /// Build a seat map for `game` with exactly these members, in seat
@@ -112,13 +139,67 @@ impl Seating {
         for (index, member) in members.iter().enumerate() {
             seats[index] = Some(*member);
         }
-        Ok(Self { game, seats })
+        Ok(Self {
+            game,
+            seats,
+            computers: BTreeSet::new(),
+        })
     }
 
     /// Seat occupancy in seat-number order.
     #[must_use]
     pub fn seats(&self) -> &[Option<MemberId>] {
         &self.seats
+    }
+
+    /// Whether one-based seat `seat` holds a computer player.
+    #[must_use]
+    pub fn is_computer(&self, seat: u8) -> bool {
+        self.computers.contains(&seat)
+    }
+
+    /// The one-based seat numbers held by computer players, in order.
+    pub fn computer_seats(&self) -> impl Iterator<Item = u8> + '_ {
+        self.computers.iter().copied()
+    }
+
+    /// `AddComputer`: fill the empty seat `seat` with a computer player,
+    /// between hands only.
+    /// # Errors
+    /// Refuses stale leaders, non-idle phases, and invalid or occupied seats.
+    pub fn add_computer(
+        &mut self,
+        table: &TableLifecycle,
+        actor: MemberId,
+        seat: u8,
+    ) -> Result<(), SeatingError> {
+        self.require_run_idle(table)?;
+        authorize(table, actor, Capability::MoveSeat)?;
+        let index = self.seat_index(seat)?;
+        if !self.is_open(index) {
+            return Err(SeatingError::SeatOccupied);
+        }
+        self.computers.insert(seat);
+        Ok(())
+    }
+
+    /// `RemoveComputer`: empty the computer seat `seat`, between hands only.
+    /// # Errors
+    /// Refuses stale leaders, non-idle phases, invalid seats and seats
+    /// that do not hold a computer player.
+    pub fn remove_computer(
+        &mut self,
+        table: &TableLifecycle,
+        actor: MemberId,
+        seat: u8,
+    ) -> Result<(), SeatingError> {
+        self.require_run_idle(table)?;
+        authorize(table, actor, Capability::MoveSeat)?;
+        self.seat_index(seat)?;
+        if !self.computers.remove(&seat) {
+            return Err(SeatingError::NotComputer);
+        }
+        Ok(())
     }
 
     /// `Commit(move)`: move a member to a currently empty seat.
@@ -136,13 +217,8 @@ impl Seating {
         if !table.members().contains(&member) {
             return Err(LifecycleError::NotMember.into());
         }
-        let index = usize::from(to.checked_sub(1).ok_or(SeatingError::InvalidSeat)?);
-        if self
-            .seats
-            .get(index)
-            .ok_or(SeatingError::InvalidSeat)?
-            .is_some()
-        {
+        let index = self.seat_index(to)?;
+        if !self.is_open(index) {
             return Err(SeatingError::SeatOccupied);
         }
         if let Some(previous) = self.seats.iter_mut().find(|seat| **seat == Some(member)) {
@@ -199,8 +275,10 @@ impl Seating {
             .connected_rail(table)
             .next()
             .ok_or(SeatingError::NoFillAvailable)?;
-        let seat = self.seats.iter_mut().find(|seat| seat.is_none());
-        *seat.ok_or(SeatingError::NoFillAvailable)? = Some(member);
+        let index = (0..self.seats.len())
+            .find(|index| self.is_open(*index))
+            .ok_or(SeatingError::NoFillAvailable)?;
+        self.seats[index] = Some(member);
         Ok(member)
     }
 
@@ -229,10 +307,15 @@ impl Seating {
     ) -> Result<(), SeatingError> {
         self.require_run_idle(table)?;
         authorize(table, actor, Capability::StartHand)?;
-        if self.seats.iter().flatten().count() < 2 {
+        let humans = self.seats.iter().flatten().count();
+        if humans + self.computers.len() < 2 {
             return Err(SeatingError::NotEnoughSeated);
         }
-        if self.seats.contains(&None) && self.connected_rail(table).next().is_some() {
+        if humans == 0 {
+            return Err(SeatingError::NoHumanSeated);
+        }
+        let open = (0..self.seats.len()).any(|index| self.is_open(index));
+        if open && self.connected_rail(table).next().is_some() {
             return Err(SeatingError::RailWaiting);
         }
         Ok(())
@@ -247,6 +330,23 @@ impl Seating {
             .iter()
             .copied()
             .filter(|member| !self.seats.contains(&Some(*member)))
+    }
+
+    /// The zero-based index of one-based seat `seat`, if it is in range.
+    fn seat_index(&self, seat: u8) -> Result<usize, SeatingError> {
+        let index = usize::from(seat.checked_sub(1).ok_or(SeatingError::InvalidSeat)?);
+        if index < self.seats.len() {
+            Ok(index)
+        } else {
+            Err(SeatingError::InvalidSeat)
+        }
+    }
+
+    /// Whether the seat at zero-based `index` holds neither a member nor
+    /// a computer player.
+    fn is_open(&self, index: usize) -> bool {
+        self.seats[index].is_none()
+            && !u8::try_from(index + 1).is_ok_and(|seat| self.computers.contains(&seat))
     }
 
     fn require_run_idle(&self, table: &TableLifecycle) -> Result<(), SeatingError> {

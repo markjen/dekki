@@ -105,6 +105,145 @@ fn leader_rails_a_member_and_check_begin_hand_gates_start() {
 }
 
 #[test]
+fn host_adds_and_removes_computer_seats_between_hands_only() {
+    // spec/ComputerSeats.tla: AddComputer and RemoveComputer are lobby
+    // steps, and SeatsPinned keeps them out of a hand in play.
+    let table = join(&table(Game::BigTwo), BOB);
+    let mut seats = Seating::new(&table, 4).unwrap();
+    // Only the host may add or remove a computer.
+    assert_eq!(
+        seats.add_computer(&table, BOB, 2),
+        Err(LifecycleError::PermissionDenied.into())
+    );
+    // Seats are one-based and bounded by the run.
+    assert_eq!(
+        seats.add_computer(&table, OWNER, 0),
+        Err(SeatingError::InvalidSeat)
+    );
+    assert_eq!(
+        seats.add_computer(&table, OWNER, 5),
+        Err(SeatingError::InvalidSeat)
+    );
+    // A member's seat is occupied.
+    assert_eq!(
+        seats.add_computer(&table, OWNER, 1),
+        Err(SeatingError::SeatOccupied)
+    );
+    seats.add_computer(&table, OWNER, 3).unwrap();
+    assert!(seats.is_computer(3));
+    assert_eq!(seats.computer_seats().collect::<Vec<_>>(), [3]);
+    // The computer seat holds no member, but it is occupied.
+    assert_eq!(seats.seats(), &[Some(OWNER), None, None, None]);
+    assert_eq!(
+        seats.add_computer(&table, OWNER, 3),
+        Err(SeatingError::SeatOccupied)
+    );
+    assert_eq!(
+        seats.move_seat(&table, OWNER, BOB, 3),
+        Err(SeatingError::SeatOccupied)
+    );
+    // Rail fill skips the computer seat.
+    assert_eq!(seats.fill_from_rail(&table), Ok(BOB));
+    assert_eq!(seats.seats(), &[Some(OWNER), Some(BOB), None, None]);
+    seats.add_computer(&table, OWNER, 4).unwrap();
+    // A hand in play pins the computer seats.
+    let playing = seats.begin_hand(&table, OWNER).unwrap();
+    let before = seats.clone();
+    assert_eq!(
+        seats.add_computer(&playing, OWNER, 3),
+        Err(LifecycleError::HandInProgress.into())
+    );
+    assert_eq!(
+        seats.remove_computer(&playing, OWNER, 4),
+        Err(LifecycleError::HandInProgress.into())
+    );
+    assert_eq!(seats, before);
+    let idle = playing.apply(Action::EndHand { actor: OWNER }).unwrap();
+    // Removing needs a computer seat, and the host.
+    assert_eq!(
+        seats.remove_computer(&idle, OWNER, 2),
+        Err(SeatingError::NotComputer)
+    );
+    assert_eq!(
+        seats.remove_computer(&idle, BOB, 4),
+        Err(LifecycleError::PermissionDenied.into())
+    );
+    seats.remove_computer(&idle, OWNER, 4).unwrap();
+    assert_eq!(seats.computer_seats().collect::<Vec<_>>(), [3]);
+    // The emptied seat is open again.
+    seats.move_seat(&idle, OWNER, BOB, 4).unwrap();
+    assert_eq!(seats.seats(), &[Some(OWNER), None, None, Some(BOB)]);
+}
+
+#[test]
+fn computer_seats_count_toward_the_minimum_but_a_hand_needs_a_member() {
+    // spec/ComputerSeats.tla Start: two occupied seats, at least one human.
+    let table = table(Game::BigTwo);
+    let mut seats = Seating::new(&table, 4).unwrap();
+    assert_eq!(
+        seats.check_begin_hand(&table, OWNER),
+        Err(SeatingError::NotEnoughSeated)
+    );
+    // The owner and one computer make two occupied seats.
+    seats.add_computer(&table, OWNER, 2).unwrap();
+    assert_eq!(seats.check_begin_hand(&table, OWNER), Ok(()));
+    // Computers alone never start a hand.
+    seats.add_computer(&table, OWNER, 3).unwrap();
+    seats.stand_up(&table, OWNER).unwrap();
+    assert_eq!(seats.seats(), &[None; 4]);
+    assert_eq!(
+        seats.check_begin_hand(&table, OWNER),
+        Err(SeatingError::NoHumanSeated)
+    );
+    assert_eq!(
+        seats.begin_hand(&table, OWNER),
+        Err(SeatingError::NoHumanSeated)
+    );
+}
+
+#[test]
+fn rail_waits_only_for_an_open_seat_not_a_computer_seat() {
+    // Every seat is a member or a computer: a connected rail member does
+    // not hold the start, since no seat is open for them.
+    let table = join(&table(Game::BigTwo), BOB);
+    let mut seats = Seating::new(&table, 4).unwrap();
+    for seat in 2..=4 {
+        seats.add_computer(&table, OWNER, seat).unwrap();
+    }
+    assert_eq!(seats.check_begin_hand(&table, OWNER), Ok(()));
+    assert_eq!(
+        seats.fill_from_rail(&table),
+        Err(SeatingError::NoFillAvailable)
+    );
+    // Opening a seat makes the rail member wait for it again.
+    seats.remove_computer(&table, OWNER, 4).unwrap();
+    assert_eq!(
+        seats.check_begin_hand(&table, OWNER),
+        Err(SeatingError::RailWaiting)
+    );
+}
+
+#[test]
+fn a_seat_map_without_computers_keeps_its_stored_form() {
+    // Stored seat maps written before computer seats existed have no
+    // `computers` field; they load with no computer seats, and a seat
+    // map with none serializes without the field.
+    let table = join(&table(Game::BigTwo), BOB);
+    let mut seats = Seating::new(&table, 4).unwrap();
+    let stored = serde_json::to_value(&seats).unwrap();
+    assert!(stored.get("computers").is_none());
+    let loaded: Seating = serde_json::from_value(stored).unwrap();
+    assert_eq!(loaded, seats);
+    assert_eq!(loaded.computer_seats().count(), 0);
+    seats.add_computer(&table, OWNER, 2).unwrap();
+    let stored = serde_json::to_value(&seats).unwrap();
+    assert_eq!(stored["computers"], serde_json::json!([2]));
+    let loaded: Seating = serde_json::from_value(stored).unwrap();
+    assert!(loaded.is_computer(2));
+    assert_eq!(loaded, seats);
+}
+
+#[test]
 fn max_seats_matches_the_accepted_counts() {
     for game in Game::ALL {
         let table = table(game);
