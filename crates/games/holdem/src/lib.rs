@@ -6186,8 +6186,30 @@ impl GameModule for Holdem {
                 // state naming an unseated owner in `shown` never
                 // exposes that hand (and never indexes the folded
                 // array past the table).
+                // The owner-seated check step is
+                // gated by the Verus-proved
+                // `card_visible_owner_seated_check_is_chosen`
+                // (#79): chosen exactly when the
+                // showdown-hand match holds, and
+                // never otherwise, so computing
+                // the check keys on the proved
+                // predicate rather than the
+                // bare match half, whose exact
+                // value it is. The not-chosen
+                // arm still computes the same
+                // check defensively, so
+                // `card_visible` answers the
+                // same way either way.
                 let owner_is_seated =
-                    dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()));
+                    if dekki_ledger::card_visible_owner_seated_check_is_chosen(showdown_hand_match)
+                    {
+                        dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()))
+                    } else {
+                        // Not chosen: no showdown hand;
+                        // compute the same check
+                        // defensively.
+                        dekki_ledger::is_seated(u64::from(owner.0), u64::from(state.seats()))
+                    };
                 // Contender membership is the Verus-proved
                 // `seat_is_contender` (#79): only a non-folded
                 // contender's hole cards can be rule-revealed, so

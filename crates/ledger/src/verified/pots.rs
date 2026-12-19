@@ -18536,3 +18536,47 @@ verus! {
         showdown_hand_match
     }
 }
+
+/// Whether the owner-seated check
+/// step is chosen in the Hold'em
+/// module's `GameModule::card_visible`:
+/// exactly when the showdown-hand
+/// match holds
+/// (`showdown_hand_match`), so this
+/// step computes whether the hand's
+/// owner is seated inside the reveal
+/// match arm. It follows
+/// [`card_visible_showdown_hand_match_is_chosen`],
+/// which gated entering that match,
+/// so this check is the next ungated
+/// step. The not-chosen arm still
+/// computes the same check
+/// defensively, so `card_visible`
+/// answers the same way either way.
+/// The Hold'em module calls this for
+/// its production check gating
+/// decision, so that step keys on
+/// the proved predicate directly
+/// rather than the bare match half.
+#[cfg(not(dekki_verus))]
+pub const fn card_visible_owner_seated_check_is_chosen(showdown_hand_match: bool) -> bool {
+    showdown_hand_match
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the card_visible owner-seated
+// check step being chosen to exactly a showdown outcome
+// with the card in a hand zone — chosen then, and never
+// otherwise. The check site's not-chosen arm still
+// computes the same check defensively so card_visible
+// answers the same way either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn card_visible_owner_seated_check_is_chosen(showdown_hand_match: bool)
+        -> (result: bool)
+        ensures
+            result == showdown_hand_match,
+    {
+        showdown_hand_match
+    }
+}
