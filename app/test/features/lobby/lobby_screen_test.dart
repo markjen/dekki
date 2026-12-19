@@ -267,6 +267,42 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('full Big Two lobby offers Remove, not Add (#1564)', (
+    tester,
+  ) async {
+    // Full-lobby start is pinned above and partial-lobby controls
+    // by the previous test; a full table has no open seat to fill,
+    // so the leader is offered Remove on each computer seat and
+    // Add computer nowhere.
+    final transport = _Transport()
+      ..rules = GameRules(
+        game: wire.Game.GAME_BIG_TWO,
+        rulesVersion: '1',
+        bigTwo: BigTwoRules(),
+      )
+      ..members = _members(seated: 1)
+      ..computerSeats = [2, 3, 4];
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    expect(find.text('Big Two · 4 seats'), findsOneWidget);
+    expect(find.text('Add computer'), findsNothing);
+    expect(find.text('Remove'), findsNWidgets(3));
+
+    await tester.tap(find.byKey(const ValueKey('lobby-remove-computer-4')));
+    await tester.pumpAndSettle();
+    expect(commands.submitted, hasLength(1));
+    expect(
+      commands.submitted.single.whichCommand(),
+      ApplyCommandRequest_Command.removeComputerSeat,
+    );
+    expect(commands.submitted.single.removeComputerSeat.seatNumber, 4);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('leader adds and removes computer seats (#1563)', (tester) async {
     final transport = _Transport()
       ..members = _members(seated: 1)
