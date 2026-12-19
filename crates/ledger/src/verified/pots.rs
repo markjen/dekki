@@ -17471,3 +17471,49 @@ verus! {
         deck_count == 52
     }
 }
+
+/// Whether the equal-stacks step is chosen in
+/// the Hold'em module's `GameModule::deal`:
+/// exactly when the seat count is valid
+/// (`seat_count_valid`), so this step builds
+/// one starting stack per seat for the hand.
+/// The wrong-seat-count refusal branch above
+/// it in `deal` returns for an invalid seat
+/// count, so that half is necessarily true
+/// when this step runs and the equal-stacks
+/// step is always chosen. An invalid seat
+/// count never builds the equal stacks. The
+/// Hold'em module calls this for its
+/// production equal-stacks gating decision,
+/// so building the stacks keys on the proved
+/// predicate directly rather than the bare
+/// seat-count-valid half. It follows
+/// [`composition_standard_deck_is_chosen`],
+/// the standard-deck gate in `composition`,
+/// the function before `deal` in the module;
+/// within `deal` the config validation and
+/// the wrong-seat-count refusal and its
+/// absent branch above this step are already
+/// gated, so this is the first ungated step.
+#[cfg(not(dekki_verus))]
+pub const fn deal_equal_stacks_is_chosen(seat_count_valid: bool) -> bool {
+    seat_count_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the equal-stacks step
+// being chosen to exactly a valid seat count (which
+// the wrong-seat-count refusal branch above it in
+// the Hold'em module's `deal` has established by
+// returning for an invalid seat count) — chosen
+// when the seat count is valid, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_equal_stacks_is_chosen(seat_count_valid: bool)
+        -> (result: bool)
+        ensures
+            result == seat_count_valid,
+    {
+        seat_count_valid
+    }
+}
