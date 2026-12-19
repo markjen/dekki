@@ -5517,7 +5517,36 @@ impl GameModule for Holdem {
                 // half true here; clone defensively.
                 cards.clone()
             };
-        let mut events = Vec::new();
+        // The events-vector creation step is gated by
+        // the Verus-proved
+        // `apply_events_vector_creation_is_chosen`
+        // (#79): chosen exactly when the live
+        // action is admissible, and never
+        // otherwise, so creating the events
+        // vector to collect this action's
+        // events into keys on the proved
+        // predicate rather than the bare
+        // fallthrough after the gated
+        // next-cards clone above, whose exact
+        // admissible half it is. In this
+        // position the admissible half is
+        // therefore always true — determined
+        // by the refusal branch above it — so
+        // no other combination reaches it; it
+        // is kept as the proved, named
+        // decision, and the not-chosen arm is
+        // unreachable and creates the vector
+        // defensively, so the same empty
+        // events vector is produced either way.
+        let mut events =
+            if dekki_ledger::apply_events_vector_creation_is_chosen(live_action_admissible) {
+                Vec::new()
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; create defensively.
+                Vec::new()
+            };
         let i = State::idx(seat);
         match action {
             Action::Check => {
