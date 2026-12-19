@@ -8028,6 +8028,144 @@ impl BigTwoRun {
         )
     }
 
+    /// Ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-range of the
+    /// maximum and minimum occupied finishing-position counts per
+    /// seat for the whole run, in seat order: each entry is the
+    /// ceiling of a one-million-forty-eight-thousand-five-hundred-seventy-sixth of that
+    /// seat's [`Self::range_position_counts`] entry — exactly
+    /// ([`Self::max_position_counts`] -
+    /// [`Self::min_position_counts`]) / 1048576, rounded up — or `None`
+    /// when it has no genuine recorded hand yet.
+    /// [`Self::one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`]
+    /// names a one-million-forty-eight-thousand-five-hundred-seventy-sixth of that
+    /// spread, rounded down; this is half of the
+    /// [`Self::ceiling_five_hundred_twenty_four_thousand_two_hundred_eighty_eighth_range_position_counts`]
+    /// entry, rounded up, so a caller rendering the spread in
+    /// one-million-forty-eight-thousand-five-hundred-seventy-sixths rounded up need not
+    /// recompute the extremes. It is zero only when the range is zero
+    /// (including a single recorded hand, and a seat that has
+    /// finished in the same position every time), one whenever the
+    /// range is one through one million forty-eight thousand five hundred seventy-six,
+    /// and one million forty-eight thousand five hundred seventy-six times it is the
+    /// range entry rounded up to a multiple of one million
+    /// forty-eight thousand five hundred seventy-six. Unoccupied positions do not
+    /// widen it.
+    /// Validation matches [`Self::position_counts`]: only recorded
+    /// results genuine under either ending count (the ending may be
+    /// toggled between hands, #550), and a run whose numbering
+    /// disagrees with its results, or whose recorded results disagree
+    /// with the hands it folded (see
+    /// [`Self::folded_history_is_consistent`]), reports `None` for
+    /// every seat.
+    #[must_use]
+    pub fn ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(
+        &self,
+    ) -> [Option<u32>; SEATS as usize] {
+        let mut counts = [None; SEATS as usize];
+        for (count, range) in counts.iter_mut().zip(self.range_position_counts()) {
+            *count = range.map(|range| range.div_ceil(1048576));
+        }
+        counts
+    }
+
+    /// The ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-range of
+    /// the maximum and minimum occupied finishing-position counts of
+    /// `seat` across the run: exactly the `seat` entry of
+    /// [`Self::ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`],
+    /// with the same validation — only genuine recorded results
+    /// count, and a numbering- or folded-history-inconsistent run
+    /// reports no count for any seat. The outer `Option` says whether
+    /// `seat` exists at all and the inner one whether it has a
+    /// genuine recorded hand yet, so a fresh run reports `Some(None)`
+    /// for every seat. Indexing
+    /// `ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts()`
+    /// by `seat.0 - 1` unchecked panics for a seat that does not
+    /// exist; like
+    /// [`Self::one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// ceiling-one-million-forty-eight-thousand-five-hundred-seventy-sixth-range-position
+    /// count.
+    #[must_use]
+    pub fn ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+        &self,
+        seat: Seat,
+    ) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(
+            self.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts()
+                [seat_index(seat)],
+        )
+    }
+
+    /// Ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-ranges of the
+    /// maximum and minimum occupied finishing-position counts per
+    /// seat for the whole run, strictly validated: exactly
+    /// [`Self::ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`],
+    /// or no counts at all. That helper filters a recorded result not
+    /// genuine under either ending out of the scan and reports
+    /// `[None; 4]` for a run whose numbering or folded history
+    /// disowns its results, so its answer for a disowned run is
+    /// indistinguishable from a fresh run's — a caller rendering or
+    /// persisting the counts cannot tell "no hands yet" from "this
+    /// history cannot be trusted". Like
+    /// [`Self::validated_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`],
+    /// this reports no counts when the numbering disagrees with the
+    /// results, when any recorded result is not genuine under either
+    /// ending, or when the recorded results disagree with the hands
+    /// this run folded; a fresh run reports `Some([None; 4])`, and a
+    /// genuine run's counts are exactly
+    /// [`Self::ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`]
+    /// (every recorded result counts, so once a hand has completed
+    /// every seat has a count).
+    #[must_use]
+    pub fn validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(
+        &self,
+    ) -> Option<[Option<u32>; SEATS as usize]> {
+        self.completed_hands()?;
+        Some(self.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts())
+    }
+
+    /// The ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-range of
+    /// the maximum and minimum occupied finishing-position counts of
+    /// `seat` across the run, strictly validated: exactly the `seat`
+    /// entry of
+    /// [`Self::validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`],
+    /// or no count at all.
+    /// [`Self::ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for`]
+    /// filters a recorded result not genuine under either ending out
+    /// of the scan and reports `Some(None)` for a run whose numbering
+    /// or folded history disowns its results, so its answer for a
+    /// disowned run is indistinguishable from a fresh run's — a
+    /// caller rendering or persisting one seat's count cannot tell
+    /// "no hands yet" from "this history cannot be trusted". Like
+    /// [`Self::validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`],
+    /// this reports no count when the numbering disagrees with the
+    /// results, when any recorded result is not genuine under either
+    /// ending, or when the recorded results disagree with the hands
+    /// this run folded; a fresh run reports `Some(None)` for every
+    /// seat, and a genuine run's count is exactly
+    /// [`Self::ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for`].
+    /// Like
+    /// [`Self::ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for`],
+    /// a `seat` that is not one of the four seats has no
+    /// ceiling-one-million-forty-eight-thousand-five-hundred-seventy-sixth-range-position
+    /// count.
+    #[must_use]
+    pub fn validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+        &self,
+        seat: Seat,
+    ) -> Option<Option<u32>> {
+        if !is_seat(seat) {
+            return None;
+        }
+        Some(
+            self.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(
+            )?[seat_index(seat)],
+        )
+    }
+
     /// The recorded result of 1-based hand `hand`: hand 1 is the
     /// first completed hand, and the last recorded hand is
     /// `hand_number - 1`. The fields are public, so indexing
@@ -38424,6 +38562,308 @@ mod tests {
         assert_eq!(
             skipped
                 .validated_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            None
+        );
+    }
+
+    #[test]
+    fn ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts_report_each_seats_occupied_count_extremes_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range()
+     {
+        // Fresh run: no seat has a count yet, and a non-seat has none
+        // at all.
+        let fresh = BigTwoRun::new();
+        assert_eq!(
+            fresh.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [None; 4]
+        );
+        assert_eq!(
+            fresh
+                .validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            Some([None; 4])
+        );
+        assert_eq!(
+            fresh.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+                Seat(1)
+            ),
+            Some(None)
+        );
+        assert_eq!(
+            fresh.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(Seat(4)),
+            Some(None)
+        );
+        assert_eq!(
+            fresh.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+                Seat(0)
+            ),
+            None
+        );
+        assert_eq!(
+            fresh.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+                Seat(5)
+            ),
+            None
+        );
+        assert_eq!(
+            fresh.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(Seat(5)),
+            None
+        );
+
+        // Five genuine hands, covering both endings (the
+        // `one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`
+        // fixture): maxima are [3, 2, 2, 3] and minima [2, 1, 1, 2],
+        // so every range is one and every ceiling
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range, rounded up,
+        // is one — where the floor
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range is zero.
+        // Unoccupied positions do not widen any ceiling
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range.
+        let genuine = |finish_order: [u8; 4], cards_left: [u8; 4]| HandResult {
+            finish_order: finish_order.into_iter().map(Seat).collect(),
+            cards_left,
+        };
+        let run = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+                genuine([1, 3, 2, 4], [0, 0, 0, 6]),
+            ],
+            hand_number: 6,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        let expected = [Some(1); 4];
+        assert_eq!(
+            run.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            expected
+        );
+        assert_eq!(
+            run.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            Some(expected)
+        );
+        for seat in 1..=4u8 {
+            assert_eq!(
+                run.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+                    Seat(seat)
+                ),
+                Some(expected[usize::from(seat - 1)])
+            );
+            assert_eq!(
+                run.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(Seat(
+                    seat
+                )),
+                Some(expected[usize::from(seat - 1)])
+            );
+        }
+
+        // A wider spread still below five hundred twenty-four thousand two hundred
+        // eighty-eight: four hands in one order and one in the swapped
+        // order leave every seat with occupied counts of four and
+        // one, so every range is three and every ceiling
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range is still
+        // one.
+        let wide = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([2, 1, 4, 3], [3, 0, 5, 4]),
+            ],
+            hand_number: 6,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(wide.range_position_counts(), [Some(3); 4]);
+        assert_eq!(
+            wide.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [Some(1); 4]
+        );
+        assert_eq!(
+            wide.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            Some([Some(1); 4])
+        );
+
+        // A spread past one million forty-eight thousand five hundred
+        // seventy-six: one million forty-eight thousand five hundred seventy-eight
+        // hands in one order and one in the swapped order leave every seat
+        // with occupied counts of one million forty-eight thousand five
+        // hundred seventy-eight and one, so every
+        // range is one million forty-eight thousand five hundred seventy-seven and every
+        // ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-range,
+        // rounded up, is two — where the floor
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range is one.
+        let mut wider_results = vec![genuine([1, 2, 3, 4], [0, 0, 0, 5]); 1048578];
+        wider_results.push(genuine([2, 1, 4, 3], [3, 0, 5, 4]));
+        let wider = BigTwoRun {
+            results: wider_results,
+            hand_number: 1048580,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(wider.range_position_counts(), [Some(1048577); 4]);
+        assert_eq!(
+            wider.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [Some(2); 4]
+        );
+        assert_eq!(
+            wider
+                .validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            Some([Some(2); 4])
+        );
+        // The ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-range
+        // is exactly a one-million-forty-eight-thousand-five-hundred-seventy-sixth of
+        // the range for each seat, rounded up, and half the ceiling
+        // five-hundred-twenty-four-thousand-two-hundred-eighty-eighth-range, rounded
+        // up: one million forty-eight thousand five hundred seventy-six times it
+        // is the range rounded up to a multiple of one million
+        // forty-eight thousand five hundred seventy-six, and it is the floor
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range or one more.
+        for (
+            (
+                (ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range, range),
+                ceiling_five_hundred_twenty_four_thousand_two_hundred_eighty_eighth_range,
+            ),
+            one_million_forty_eight_thousand_five_hundred_seventy_sixth_range,
+        ) in wider
+            .ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts()
+            .iter()
+            .zip(wider.range_position_counts())
+            .zip(
+                wider
+                    .ceiling_five_hundred_twenty_four_thousand_two_hundred_eighty_eighth_range_position_counts(),
+            )
+            .zip(
+                wider
+                    .one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(
+                    ),
+            )
+        {
+            let range = range.expect("range");
+            let ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range =
+                ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range.expect(
+                    "ceiling one-million-forty-eight-thousand-five-hundred-seventy-sixth-range",
+                );
+            assert_eq!(
+                ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range,
+                range.div_ceil(1048576)
+            );
+            assert_eq!(
+                ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range,
+                ceiling_five_hundred_twenty_four_thousand_two_hundred_eighty_eighth_range
+                    .expect("ceiling five-hundred-twenty-four-thousand-two-hundred-eighty-eighth-range")
+                    .div_ceil(2)
+            );
+            assert!(
+                range
+                    <= 1048576
+                        * ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range
+            );
+            assert!(
+                1048576
+                    * (ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range - 1)
+                    < range
+            );
+            let one_million_forty_eight_thousand_five_hundred_seventy_sixth_range =
+                one_million_forty_eight_thousand_five_hundred_seventy_sixth_range
+                    .expect("one-million-forty-eight-thousand-five-hundred-seventy-sixth-range");
+            assert!(
+                ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range
+                    == one_million_forty_eight_thousand_five_hundred_seventy_sixth_range
+                    || ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range
+                        == one_million_forty_eight_thousand_five_hundred_seventy_sixth_range + 1
+            );
+        }
+
+        // A single genuine hand leaves each seat's ceiling
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range at zero: its
+        // one occupied position is both the maximum and the minimum.
+        let mut single = run.clone();
+        single.results.truncate(1);
+        single.hand_number = 2;
+        assert_eq!(
+            single.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [Some(0); 4]
+        );
+        assert_eq!(
+            single
+                .validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            Some([Some(0); 4])
+        );
+
+        // The same order dealt three times: every seat has finished
+        // in the same position every time, so the ceiling
+        // one-million-forty-eight-thousand-five-hundred-seventy-sixth-range is zero even
+        // though the counts are three.
+        let same = BigTwoRun {
+            results: vec![
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+                genuine([1, 2, 3, 4], [0, 0, 0, 5]),
+            ],
+            hand_number: 4,
+            three_diamonds_every_hand: false,
+            stop_on_first_out: false,
+            folded_hands: Vec::new(),
+            restored_prefix: None,
+        };
+        assert_eq!(
+            same.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [Some(0); 4]
+        );
+        assert_eq!(
+            same.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            Some([Some(0); 4])
+        );
+
+        // A recorded result genuine under neither ending counts for
+        // nobody (as in
+        // `one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts`),
+        // and the validated form refuses the run outright.
+        let mut mixed = same.clone();
+        mixed.results.push(HandResult {
+            finish_order: vec![Seat(1), Seat(1), Seat(2), Seat(3)],
+            cards_left: [0; 4],
+        });
+        mixed.hand_number = 5;
+        assert_eq!(
+            mixed.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [Some(0); 4]
+        );
+        assert_eq!(
+            mixed
+                .validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            None
+        );
+        assert_eq!(
+            mixed.validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(Seat(1)),
+            None
+        );
+
+        // Numbering that disagrees with the results disowns them all.
+        let mut skipped = same.clone();
+        skipped.hand_number = 6;
+        assert_eq!(
+            skipped.ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
+            [None; 4]
+        );
+        assert_eq!(
+            skipped
+                .ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_count_for(
+                    Seat(3)
+                ),
+            Some(None)
+        );
+        assert_eq!(
+            skipped
+                .validated_ceiling_one_million_forty_eight_thousand_five_hundred_seventy_sixth_range_position_counts(),
             None
         );
     }
