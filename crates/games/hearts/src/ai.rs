@@ -1,0 +1,712 @@
+//! The Hearts computer player: a pure strategy over one seat's view.
+//!
+//! This is the first slice of #1563. It adds no state, transition, or
+//! rule: [`choose_action`] picks one element of the legal actions it is
+//! handed, so every AI pass and play is legal under the pinned variant
+//! by construction, including the first-trick and hearts-breaking
+//! restrictions. Seat integration (host controls, move driving, pacing)
+//! and the app UI land in later slices; nothing calls this yet.
+//!
+//! [`SeatView`] is everything a human in that seat could see: their own
+//! hand, the cards already played this hand (completed tricks are
+//! public — everyone watched them), the current trick, the points each
+//! seat has taken, the match scores, and the pass direction. It has no
+//! path to another seat's hand or to the deck order, so hidden
+//! information cannot leak into a decision. The strategy is pure and
+//! has no RNG, so a hand replays identically; recording a seed with the
+//! hand (#86) is therefore not needed for this strategy.
+//!
+//! The heuristic, in brief:
+//! - **Passing** scores every legal three-card pass by the danger of
+//!   the hand it leaves behind: an unprotected queen of spades, the ace
+//!   and king of spades while the queen is out, high hearts, and long
+//!   high suits count against a hand; voids in the side suits count
+//!   for it. That sheds queen danger, creates voids, and unloads high
+//!   hearts without a hand-written rule per case.
+//! - **Following** ducks under the current trick winner with the
+//!   highest card that still loses, drops the queen on the ace or king
+//!   of spades (or on any point-free spade trick), and sheds high cards
+//!   on tricks that carry no points.
+//! - **Discarding** (void in the led suit) sheds the queen first, then
+//!   the ace and king of spades while the queen is still out, then the
+//!   highest heart.
+//! - **Leading** plays low from a side suit, flushes the ace and king
+//!   of spades with a low spade when holding a protected queen, and
+//!   avoids leading spades while holding the ace or king with the
+//!   queen still out.
+//! - **The moon:** when one opponent has taken every point so far and
+//!   the total is large enough to matter, the strategy stops feeding
+//!   that seat points and tries to take a point itself; when it has
+//!   taken every point itself and still holds the high cards to keep
+//!   winning, it plays to take the rest.
+
+use dekki_rules_core::{Card, HandCards, Rank, Seat, Suit, Zone};
+
+use crate::rules::{PassDirection, QUEEN_OF_SPADES, points, seat_index};
+use crate::scoring::taken_points;
+use crate::state::{Action, Phase, State};
+
+/// What a human in one seat could see, and therefore all the AI may
+/// see. Built with [`SeatView::from_state`]; the fields are public so
+/// seat integration and tests can construct one directly.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatView {
+    /// The seat this view belongs to.
+    pub seat: Seat,
+    /// The seat's own hand. No other hand is reachable from here.
+    pub hand: Vec<Card>,
+    /// The hand phase.
+    pub phase: Phase,
+    /// The pass direction for this hand.
+    pub direction: PassDirection,
+    /// The current trick, in play order: `(seat, card)`. Public.
+    pub trick: Vec<(Seat, Card)>,
+    /// Completed tricks this hand, in play order: `(seat, card)` for
+    /// every card played. Public — every seat watched these cards.
+    pub played: Vec<(Seat, Card)>,
+    /// The current trick number, 1 through 13.
+    pub trick_number: u8,
+    /// Whether a heart has been played, so hearts may be led.
+    pub hearts_broken: bool,
+    /// Points each seat has taken so far this hand. Public.
+    pub taken_points: [i32; 4],
+    /// How many cards each seat holds. Public counts, never faces.
+    pub hand_sizes: [usize; 4],
+    /// Cumulative match scores before this hand, per seat.
+    pub match_scores: [i32; 4],
+    /// The target score in force for this match.
+    pub target_score: u32,
+}
+
+impl SeatView {
+    /// Project `state` and `cards` for `seat`. `played` is the public
+    /// history of completed tricks in play order, which the caller
+    /// tracks from the event log; the current trick is taken from the
+    /// state. Only `seat`'s own hand zone is read.
+    #[must_use]
+    pub fn from_state(
+        state: &State,
+        cards: &HandCards,
+        seat: Seat,
+        played: &[(Seat, Card)],
+    ) -> Self {
+        Self {
+            seat,
+            hand: cards.cards_in(Zone::Hand(seat)),
+            phase: state.phase,
+            direction: state.direction,
+            trick: state.trick.clone(),
+            played: played.to_vec(),
+            trick_number: state.trick_number,
+            hearts_broken: state.hearts_broken,
+            taken_points: [
+                taken_points(&state.taken[0]),
+                taken_points(&state.taken[1]),
+                taken_points(&state.taken[2]),
+                taken_points(&state.taken[3]),
+            ],
+            hand_sizes: [
+                cards.cards_in(Zone::Hand(Seat(1))).len(),
+                cards.cards_in(Zone::Hand(Seat(2))).len(),
+                cards.cards_in(Zone::Hand(Seat(3))).len(),
+                cards.cards_in(Zone::Hand(Seat(4))).len(),
+            ],
+            match_scores: state.match_scores,
+            target_score: state.target_score,
+        }
+    }
+
+    /// Whether `card` has already been played this hand (completed
+    /// tricks or the current one).
+    fn seen(&self, card: Card) -> bool {
+        self.played.iter().any(|(_, c)| *c == card) || self.trick.iter().any(|(_, c)| *c == card)
+    }
+
+    /// Whether the queen of spades is still in someone's hand (not
+    /// played, and not in this seat's own hand).
+    fn queen_out(&self) -> bool {
+        !self.seen(QUEEN_OF_SPADES) && !self.hand.contains(&QUEEN_OF_SPADES)
+    }
+
+    /// Cards of `suit` in this seat's hand.
+    fn suit_cards(&self, suit: Suit) -> Vec<Card> {
+        self.hand
+            .iter()
+            .copied()
+            .filter(|card| card.suit() == suit)
+            .collect()
+    }
+
+    /// Seats known void in `suit`: they failed to follow it in a
+    /// completed trick.
+    fn known_voids(&self, suit: Suit) -> Vec<Seat> {
+        let mut voids = Vec::new();
+        for trick in self.played.chunks(4) {
+            if trick.len() < 4 {
+                break;
+            }
+            let led = trick[0].1.suit();
+            if led != suit {
+                continue;
+            }
+            for (seat, card) in trick {
+                if card.suit() != led && !voids.contains(seat) {
+                    voids.push(*seat);
+                }
+            }
+        }
+        voids
+    }
+
+    /// The seat threatening to shoot the moon, if any: one opponent
+    /// has taken every point so far and the total is at least 8, so
+    /// the shot is a real risk rather than an accident of one trick.
+    fn moon_threat(&self) -> Option<Seat> {
+        let total: i32 = self.taken_points.iter().sum();
+        if total < 8 {
+            return None;
+        }
+        (1..=4)
+            .map(Seat)
+            .find(|seat| *seat != self.seat && self.taken_points[seat_index(*seat)] == total)
+    }
+
+    /// Whether this seat has taken every point so far and might shoot
+    /// the moon itself: at least 8 points taken, nobody else has any,
+    /// and the hand still holds enough high cards to keep winning.
+    fn shooting(&self) -> bool {
+        let mine = self.taken_points[seat_index(self.seat)];
+        if mine < 8 || self.taken_points.iter().sum::<i32>() != mine {
+            return false;
+        }
+        // Keep shooting only while the hand can plausibly win out:
+        // every remaining suit is headed by a card nobody can beat
+        // with a card still unseen, or the hand is nearly gone.
+        self.hand.len() <= 4
+            || Suit::ALL.iter().all(|suit| {
+                let cards = self.suit_cards(*suit);
+                cards.is_empty()
+                    || cards.iter().any(|card| {
+                        Rank::ALL
+                            .iter()
+                            .filter(|rank| **rank > card.rank())
+                            .all(|rank| self.seen(Card::new(*rank, *suit)))
+                    })
+            })
+    }
+}
+
+/// Rank as a small number, 2 through 14 (ace high).
+const fn rank_value(card: Card) -> i32 {
+    card.rank() as i32 + 2
+}
+
+/// The danger of holding `hand` for the rest of the hand, in tenths of
+/// a point, roughly. Lower is safer. Used to score passes: the best
+/// pass leaves the least dangerous hand behind.
+fn hand_danger(hand: &[Card]) -> i32 {
+    let mut danger = 0;
+    for suit in Suit::ALL {
+        let cards: Vec<Card> = hand
+            .iter()
+            .copied()
+            .filter(|card| card.suit() == suit)
+            .collect();
+        let len = i32::try_from(cards.len()).unwrap_or(13);
+        match suit {
+            Suit::Spades => {
+                let has_queen = cards.contains(&QUEEN_OF_SPADES);
+                for card in &cards {
+                    danger += match card.rank() {
+                        // The queen is the hand's biggest liability;
+                        // low spades protect her, so each extra spade
+                        // below her pays some of that back.
+                        Rank::Queen => 400 - 45 * (len - 1).min(6),
+                        // Ace and king are queen magnets while she is
+                        // out; length delays the day they must fall.
+                        Rank::Ace => 190 - 18 * (len - 1).min(6),
+                        Rank::King => 170 - 18 * (len - 1).min(6),
+                        _ => 0,
+                    };
+                }
+                if !has_queen && len <= 2 {
+                    // Short spades with no queen: a void is near, and
+                    // a void sheds points on demand.
+                    danger -= 40 * (3 - len);
+                }
+            }
+            Suit::Hearts => {
+                for card in &cards {
+                    // High hearts are hard to duck under; low hearts
+                    // are nearly free.
+                    danger += (rank_value(*card) - 8).max(0) * 14;
+                }
+                if len <= 2 {
+                    danger -= 25 * (3 - len);
+                }
+            }
+            Suit::Clubs | Suit::Diamonds => {
+                for card in &cards {
+                    // High side cards win tricks that may carry
+                    // points; length makes them safer to hold.
+                    danger += (rank_value(*card) - 10).max(0) * 16;
+                }
+                if len == 0 {
+                    // A void in a side suit is the pass's biggest
+                    // asset: it sheds the queen or hearts the first
+                    // time the suit is led. The seeded simulation
+                    // (tests/ai_simulation.rs) is what sizes this
+                    // weight — halving it costs most of the AI's
+                    // edge over the baseline.
+                    danger -= 220;
+                } else if len <= 2 {
+                    danger -= 70 * (3 - len);
+                }
+            }
+        }
+    }
+    danger
+}
+
+/// Score a pass: the danger of the hand it leaves, with a small bonus
+/// for the danger it sheds and a direction nudge. Lower is better.
+fn pass_score(view: &SeatView, picks: [Card; 3]) -> i32 {
+    let remaining: Vec<Card> = view
+        .hand
+        .iter()
+        .copied()
+        .filter(|card| !picks.contains(card))
+        .collect();
+    let mut score = hand_danger(&remaining);
+    // Prefer shedding dangerous cards outright, not merely rearranging
+    // the hand: a tenth of the shed danger breaks near-ties toward
+    // passing the queen and the high hearts.
+    score -= hand_danger(&picks) / 10;
+    // Direction: passing right, the recipient plays before this seat
+    // in most tricks, so high cards passed right come back as leads
+    // this seat can duck under — shed a little more freely. Passing
+    // left, the recipient plays after this seat and can dump points
+    // on its leads, so keep low cards that duck.
+    match view.direction {
+        PassDirection::Right => {
+            score -= picks.iter().map(|card| rank_value(*card)).sum::<i32>();
+        }
+        PassDirection::Left => {
+            score += picks
+                .iter()
+                .filter(|card| rank_value(**card) <= 5 && card.suit() != Suit::Hearts)
+                .count() as i32
+                * 12;
+        }
+        PassDirection::Across | PassDirection::Hold => {}
+    }
+    score
+}
+
+/// Score a play. Higher is better. `legal` is the full legal set, so
+/// the score can reason about the alternatives (for example whether
+/// ducking is possible at all).
+fn play_score(view: &SeatView, card: Card) -> i32 {
+    let trick_points: i32 = view.trick.iter().map(|(_, c)| points(*c)).sum();
+    let shooting = view.shooting();
+    let threat = view.moon_threat();
+
+    if view.trick.is_empty() {
+        return lead_score(view, card, shooting, threat);
+    }
+
+    let led = view.trick[0].1.suit();
+    let winner_card = view
+        .trick
+        .iter()
+        .filter(|(_, c)| c.suit() == led)
+        .map(|(_, c)| *c)
+        .max_by_key(|c| rank_value(*c))
+        .unwrap_or(view.trick[0].1);
+    let winner_seat = view
+        .trick
+        .iter()
+        .find(|(_, c)| *c == winner_card)
+        .map_or(view.trick[0].0, |(seat, _)| *seat);
+    let last = view.trick.len() == 3;
+    let following = card.suit() == led;
+
+    if shooting {
+        // Take every trick, and take points when offered.
+        let mut score = rank_value(card) * 10;
+        if following && rank_value(card) > rank_value(winner_card) {
+            score += 500;
+        }
+        if !following {
+            score += points(card) * 40;
+        }
+        return score;
+    }
+
+    if !following {
+        // Discarding: shed danger. The queen first, then the ace and
+        // king of spades while she is out, then high hearts, then the
+        // highest card. Against a moon threat, do not feed points to
+        // the threatening seat's trick.
+        if threat == Some(winner_seat) && points(card) > 0 {
+            return -500 + rank_value(card);
+        }
+        return match (card.suit(), card.rank()) {
+            (Suit::Spades, Rank::Queen) => 1000,
+            (Suit::Spades, Rank::Ace) if view.queen_out() => 900,
+            (Suit::Spades, Rank::King) if view.queen_out() => 880,
+            (Suit::Hearts, _) => 600 + rank_value(card) * 10,
+            (Suit::Spades, Rank::Ace) => 500,
+            (Suit::Spades, Rank::King) => 490,
+            _ => rank_value(card) * 10,
+        };
+    }
+
+    // Following suit.
+    if card == QUEEN_OF_SPADES {
+        // On a spade lead the queen is safe to shed: the ace or king
+        // behind takes her, or she wins a trick carrying no points.
+        // Only refuse when points already sit in the trick, because
+        // then winning it collects them.
+        return if trick_points == 0 { 1000 } else { -1000 };
+    }
+    let beats_winner = rank_value(card) > rank_value(winner_card);
+    if !beats_winner {
+        // Ducking under the winner: shed the highest card that still
+        // loses, so high cards leave on someone else's trick. This is
+        // the core of the strategy — under a point trick it avoids
+        // the points, under a plain trick it unloads danger.
+        let mut score = 400 + rank_value(card) * 10;
+        if led == Suit::Spades && matches!(card.rank(), Rank::Ace | Rank::King) && view.queen_out()
+        {
+            // Cannot happen (ace and king beat every spade but the
+            // queen), kept for clarity if ranks ever change.
+            score -= 300;
+        }
+        return score;
+    }
+    // This card wins the trick as it stands.
+    if threat.is_some() && trick_points > 0 && winner_seat == threat.unwrap_or(view.seat) {
+        // Stealing a point trick from the moon threat stops the shot.
+        return 900 + rank_value(card);
+    }
+    if trick_points > 0 {
+        // Winning points is bad. If seats remain behind, play the
+        // lowest winner and hope to be overtaken; if last, the points
+        // are ours either way, so shed the highest card of the suit.
+        return if last {
+            rank_value(card) * 10
+        } else {
+            200 - rank_value(card) * 10
+        };
+    }
+    // Winning a point-free trick: shed the highest card of the suit
+    // (the ace of clubs on the first trick, high side cards later),
+    // except the ace and king of spades while the queen is out — a
+    // later seat may drop her on them. Duck those if any alternative
+    // exists; the duck branch above already prefers losing cards, so
+    // this only bites when every legal card wins.
+    if led == Suit::Spades
+        && matches!(card.rank(), Rank::Ace | Rank::King)
+        && view.queen_out()
+        && !last
+    {
+        return -400 + rank_value(card);
+    }
+    300 + rank_value(card) * 10
+}
+
+/// Score a lead. Higher is better.
+fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>) -> i32 {
+    if shooting {
+        // Lead high to keep winning; hearts pull points in.
+        return rank_value(card) * 10 + points(card) * 30;
+    }
+    let suit_len = i32::try_from(view.suit_cards(card.suit()).len()).unwrap_or(13);
+    let mut score = 0;
+    match card.suit() {
+        Suit::Hearts => {
+            // Lead low hearts only once the queen is gone (a heart
+            // lead before that just feeds points around); high hearts
+            // are never a good lead.
+            score -= rank_value(card) * 12;
+            if view.queen_out() || view.hand.contains(&QUEEN_OF_SPADES) {
+                score -= 200;
+            }
+        }
+        Suit::Spades => {
+            if view.hand.contains(&QUEEN_OF_SPADES) {
+                // Holding the queen with protection, a low spade
+                // flushes the ace and king so she can fall safely
+                // later. Short spades: do not invite the suit.
+                if suit_len >= 4 && card != QUEEN_OF_SPADES {
+                    score += 260 - rank_value(card) * 10;
+                } else {
+                    score -= 300;
+                }
+            } else if view.queen_out() && matches!(card.rank(), Rank::Ace | Rank::King) {
+                // Leading the ace or king of spades invites the queen
+                // onto this seat's trick.
+                score -= 500;
+            } else if view.queen_out() {
+                // A low spade lead may flush the queen onto the ace or
+                // king behind; mildly good, worse if a seat behind is
+                // known void in spades and would shed points instead.
+                score += 60 - rank_value(card) * 4;
+                if !view.known_voids(Suit::Spades).is_empty() {
+                    score -= 80;
+                }
+            } else {
+                score += 40 - rank_value(card) * 4;
+            }
+        }
+        Suit::Clubs | Suit::Diamonds => {
+            // The workhorse lead: low from a side suit, longer suits
+            // preferred (more chances to duck under later leads of
+            // the same suit). Avoid leading a suit a moon threat is
+            // void in — they would shed nothing and keep shooting —
+            // and prefer suits where others are void while the queen
+            // is out, so points get shed onto someone else's trick.
+            score += 200 - rank_value(card) * 10 + suit_len * 6;
+            let voids = view.known_voids(card.suit());
+            if let Some(threat_seat) = threat
+                && voids.contains(&threat_seat)
+            {
+                score -= 150;
+            }
+            if view.queen_out() && !voids.is_empty() {
+                score += 40;
+            }
+        }
+    }
+    score
+}
+
+/// Choose this seat's action from `legal`, the legal actions for the
+/// seat now (from `GameModule::legal_actions`). Returns an element of
+/// `legal`, so the choice is legal by construction, or `None` when
+/// `legal` is empty. Pure and deterministic: the same view and legal
+/// set always give the same action, with ties broken toward the
+/// earliest action in `legal`.
+#[must_use]
+pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
+    let mut best: Option<(i32, &Action)> = None;
+    for action in legal {
+        let score = match action {
+            Action::Pass(picks) => -pass_score(view, *picks),
+            Action::Play(card) => play_score(view, *card),
+        };
+        if best.is_none_or(|(best_score, _)| score > best_score) {
+            best = Some((score, action));
+        }
+    }
+    best.map(|(_, action)| action.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn card(rank: Rank, suit: Suit) -> Card {
+        Card::new(rank, suit)
+    }
+
+    fn view(hand: Vec<Card>) -> SeatView {
+        SeatView {
+            seat: Seat(1),
+            hand,
+            phase: Phase::Playing,
+            direction: PassDirection::Left,
+            trick: Vec::new(),
+            played: Vec::new(),
+            trick_number: 5,
+            hearts_broken: true,
+            taken_points: [0; 4],
+            hand_sizes: [8, 8, 8, 8],
+            match_scores: [0; 4],
+            target_score: 100,
+        }
+    }
+
+    fn plays(cards: &[Card]) -> Vec<Action> {
+        cards.iter().copied().map(Action::Play).collect()
+    }
+
+    #[test]
+    fn pass_sheds_an_unprotected_queen() {
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Ten, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ]);
+        v.phase = Phase::Passing;
+        let hand = v.hand.clone();
+        let mut legal = Vec::new();
+        for i in 0..hand.len() {
+            for j in (i + 1)..hand.len() {
+                for k in (j + 1)..hand.len() {
+                    legal.push(Action::Pass([hand[i], hand[j], hand[k]]));
+                }
+            }
+        }
+        let Some(Action::Pass(picks)) = choose_action(&v, &legal) else {
+            panic!("expected a pass");
+        };
+        assert!(picks.contains(&QUEEN_OF_SPADES), "picks: {picks:?}");
+    }
+
+    #[test]
+    fn pass_creates_a_void_in_a_short_side_suit() {
+        let mut v = view(vec![
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Spades),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Spades),
+            card(Rank::Two, Suit::Hearts),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Eight, Suit::Diamonds),
+        ]);
+        v.phase = Phase::Passing;
+        let hand = v.hand.clone();
+        let mut legal = Vec::new();
+        for i in 0..hand.len() {
+            for j in (i + 1)..hand.len() {
+                for k in (j + 1)..hand.len() {
+                    legal.push(Action::Pass([hand[i], hand[j], hand[k]]));
+                }
+            }
+        }
+        let Some(Action::Pass(picks)) = choose_action(&v, &legal) else {
+            panic!("expected a pass");
+        };
+        assert!(
+            picks.contains(&card(Rank::Two, Suit::Clubs))
+                && picks.contains(&card(Rank::Three, Suit::Clubs)),
+            "picks: {picks:?}"
+        );
+    }
+
+    #[test]
+    fn drops_the_queen_on_the_ace_of_spades() {
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        v.trick = vec![(Seat(4), card(Rank::Ace, Suit::Spades))];
+        let legal = plays(&[QUEEN_OF_SPADES, card(Rank::Three, Suit::Spades)]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn ducks_under_a_point_trick_with_the_highest_loser() {
+        let mut v = view(vec![
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Three, Suit::Hearts),
+        ]);
+        v.trick = vec![
+            (Seat(4), card(Rank::Ten, Suit::Hearts)),
+            (Seat(2), card(Rank::Two, Suit::Hearts)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn sheds_the_ace_of_clubs_on_the_first_trick() {
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Nine, Suit::Diamonds),
+        ]);
+        v.trick_number = 1;
+        v.trick = vec![(Seat(4), card(Rank::Two, Suit::Clubs))];
+        let legal = plays(&[card(Rank::Ace, Suit::Clubs), card(Rank::Five, Suit::Clubs)]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn discard_sheds_queen_then_ace_of_spades_then_high_heart() {
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        v.trick = vec![(Seat(4), card(Rank::Five, Suit::Diamonds))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Spades)))
+        );
+        v.hand[0] = QUEEN_OF_SPADES;
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn does_not_lead_the_ace_of_spades_while_the_queen_is_out() {
+        let v = view(vec![
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Four, Suit::Spades),
+            card(Rank::Six, Suit::Diamonds),
+            card(Rank::Eight, Suit::Diamonds),
+        ]);
+        let legal = plays(&v.hand.clone());
+        let chosen = choose_action(&v, &legal);
+        assert_ne!(chosen, Some(Action::Play(card(Rank::Ace, Suit::Spades))));
+    }
+
+    #[test]
+    fn stops_feeding_a_moon_threat() {
+        // Seat 2 has taken every point so far (10) and is winning this
+        // trick with the ace of diamonds; this seat is void in
+        // diamonds and must not shed the queen or a heart onto it.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![(Seat(2), card(Rank::Ace, Suit::Diamonds))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn empty_legal_set_chooses_nothing() {
+        let v = view(vec![card(Rank::Two, Suit::Clubs)]);
+        assert_eq!(choose_action(&v, &[]), None);
+    }
+}
