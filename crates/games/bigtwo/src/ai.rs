@@ -27,7 +27,8 @@
 //! - **Endgame:** always go out when possible. When an opponent is about
 //!   to go out, play the strongest legal beat, and avoid leading a
 //!   combination of a size any such opponent could follow to go out (a
-//!   single into a one-card seat, a pair into a two-card seat).
+//!   single into a one-card seat, a pair into a two-card seat, a triple
+//!   into a three-card seat).
 //!
 //! Seat integration (host controls, service-driven pacing, UI) lives in
 //! the service and app; this module is only the strategy.
@@ -154,19 +155,27 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
         .copied()
         .filter(|cards| cards.len() == 2)
         .max_by_key(|cards| strength(cards));
+    let highest_triple = plays
+        .iter()
+        .copied()
+        .filter(|cards| cards.len() == 3)
+        .max_by_key(|cards| strength(cards));
     // Every opponent about to go out counts, not only the closest:
     // with seats at one and two cards, both a single and a pair lead
     // can be followed to finish, by different seats.
     let one_card_threat = view.has_opponent_with(1);
     let two_card_threat = view.has_opponent_with(2);
+    let three_card_threat = view.has_opponent_with(3);
     plays.iter().copied().min_by_key(|cards| {
         (
             lead_risk(
                 cards,
                 one_card_threat,
                 two_card_threat,
+                three_card_threat,
                 highest,
                 highest_pair,
+                highest_triple,
             ),
             hand_cost(&remaining(&view.hand, cards)),
             strength(cards),
@@ -178,14 +187,17 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
 /// lead no such opponent can follow to finish, 1 for this hand's
 /// strongest lead of a size one of them could follow to finish, 2 for
 /// any weaker lead of such a size. A one-card seat can only go out on
-/// a single and a two-card seat only on a pair, so other sizes are
-/// safe; a 2 single and a pair of 2s cannot be beaten at all.
+/// a single, a two-card seat only on a pair and a three-card seat
+/// only on a triple, so other sizes are safe; a 2 single, a pair of
+/// 2s and a triple of 2s cannot be beaten at all.
 fn lead_risk(
     cards: &[Card],
     one_card_threat: bool,
     two_card_threat: bool,
+    three_card_threat: bool,
     highest: Option<Card>,
     highest_pair: Option<&Vec<Card>>,
+    highest_triple: Option<&Vec<Card>>,
 ) -> u8 {
     match cards.len() {
         1 if one_card_threat && rank_value(cards[0].rank()) == TWO => 0,
@@ -194,6 +206,13 @@ fn lead_risk(
         2 if two_card_threat && cards.iter().all(|card| rank_value(card.rank()) == TWO) => 0,
         2 if two_card_threat && highest_pair.is_some_and(|pair| pair.as_slice() == cards) => 1,
         2 if two_card_threat => 2,
+        3 if three_card_threat && cards.iter().all(|card| rank_value(card.rank()) == TWO) => 0,
+        3 if three_card_threat
+            && highest_triple.is_some_and(|triple| triple.as_slice() == cards) =>
+        {
+            1
+        }
+        3 if three_card_threat => 2,
         _ => 0,
     }
 }
@@ -648,6 +667,49 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(vec![hand[2], hand[3]]))
+        );
+    }
+
+    #[test]
+    fn does_not_lead_a_triple_into_a_seat_with_three_cards() {
+        // A three-card seat can go out only by beating a triple, so
+        // the triple lead that wins on strength at equal hand cost
+        // is passed over for a pair the seat cannot finish on.
+        let hand = vec![
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let v = view(hand.clone(), Vec::new(), [5, 3, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![hand[0], hand[1], hand[2]]),
+            Action::Play(vec![hand[3], hand[4]]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![hand[3], hand[4]]))
+        );
+
+        // With only triples to lead, the highest triple is the
+        // hardest for the three-card seat to beat to go out.
+        let hand = vec![
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let v = view(hand.clone(), Vec::new(), [6, 3, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![hand[0], hand[1], hand[2]]),
+            Action::Play(vec![hand[3], hand[4], hand[5]]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![hand[3], hand[4], hand[5]]))
         );
     }
 
