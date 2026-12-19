@@ -18150,3 +18150,51 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the action dispatch step
+/// is chosen in the Hold'em module's
+/// `GameModule::apply`: exactly when
+/// the live action is admissible
+/// (`live_action_admissible`), so this
+/// step selects the action reference
+/// the dispatch below matches on. It
+/// follows
+/// [`apply_seat_index_lookup_is_chosen`],
+/// the seat-index lookup gate
+/// immediately above it in `apply`, so
+/// this dispatch is the next ungated
+/// step. The gated admission chain above
+/// it determines the admissible half
+/// true at the call site, so the
+/// not-chosen arm is unreachable there
+/// and selects the same action
+/// reference defensively, dispatching
+/// the same action either way. The
+/// Hold'em module calls this for its
+/// production dispatch gating decision,
+/// so dispatching the action keys on
+/// the proved predicate directly rather
+/// than the bare fallthrough after the
+/// seat-index lookup.
+#[cfg(not(dekki_verus))]
+pub const fn apply_action_dispatch_is_chosen(live_action_admissible: bool) -> bool {
+    live_action_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the apply action dispatch
+// step being chosen to exactly an admissible live
+// action — chosen when the live action is admissible,
+// and never otherwise. The call site's not-chosen arm
+// still selects the same action reference defensively
+// so the same action is dispatched either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn apply_action_dispatch_is_chosen(live_action_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == live_action_admissible,
+    {
+        live_action_admissible
+    }
+}
