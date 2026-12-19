@@ -18448,3 +18448,46 @@ verus! {
         live_action_admissible
     }
 }
+
+/// Whether the phase-complete check
+/// step is chosen in the Hold'em
+/// module's `GameModule::is_complete`:
+/// exactly when the phase is complete
+/// (`phase_is_complete`), so this step
+/// computes `state.phase ==
+/// Phase::Complete` for the
+/// completeness predicate. It follows
+/// [`apply_ok_transition_construction_is_chosen`],
+/// the final gate of `apply`, so this
+/// check in the next function is the
+/// next ungated step. The not-chosen
+/// arm still computes the same check
+/// defensively, so `is_complete`
+/// answers the same way either way.
+/// The Hold'em module calls this for
+/// its production phase-check gating
+/// decision, so that step keys on the
+/// proved predicate directly rather
+/// than the bare phase comparison.
+#[cfg(not(dekki_verus))]
+pub const fn is_complete_phase_complete_check_is_chosen(phase_is_complete: bool) -> bool {
+    phase_is_complete
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the is_complete phase-complete
+// check step being chosen to exactly a complete phase —
+// chosen when the phase is complete, and never otherwise.
+// The check site's not-chosen arm still computes the same
+// check defensively so is_complete answers the same way
+// either way.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn is_complete_phase_complete_check_is_chosen(phase_is_complete: bool)
+        -> (result: bool)
+        ensures
+            result == phase_is_complete,
+    {
+        phase_is_complete
+    }
+}

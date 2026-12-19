@@ -6102,7 +6102,29 @@ impl GameModule for Holdem {
         // Completeness is the Verus-proved
         // `hand_is_complete` (#79): exactly the complete
         // phase, never a betting street.
-        dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
+        // The phase-complete check step is
+        // gated by the Verus-proved
+        // `is_complete_phase_complete_check_is_chosen`
+        // (#79): chosen exactly when the
+        // phase is complete, and never
+        // otherwise, so computing the
+        // check keys on the proved
+        // predicate rather than the bare
+        // phase comparison, whose exact
+        // complete half it is. The
+        // not-chosen arm still computes
+        // the same check defensively, so
+        // `is_complete` answers the same
+        // way either way.
+        let phase_is_complete = state.phase == Phase::Complete;
+        if dekki_ledger::is_complete_phase_complete_check_is_chosen(phase_is_complete) {
+            dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
+        } else {
+            // Not chosen: the phase is not
+            // complete; compute the same
+            // check defensively.
+            dekki_ledger::hand_is_complete(state.phase == Phase::Complete)
+        }
     }
 
     /// Rule-authorized reveal: at showdown, hole cards in `shown` are
