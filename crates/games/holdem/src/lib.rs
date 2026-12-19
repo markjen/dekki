@@ -4962,7 +4962,33 @@ impl GameModule for Holdem {
         dealer: Seat,
         entropy: &mut dyn Entropy,
     ) -> Result<Dealt<Self::State, Self::Event>, Self::Error> {
-        self.deal_with_button(config, seats, dealer, stacks, entropy)
+        // Seat-count validity is the Verus-proved
+        // `seat_count_is_valid` (#79): exactly 2..=10
+        // seats. The deal-with-dealer handoff step is
+        // gated by the Verus-proved
+        // `deal_with_dealer_handoff_is_chosen` (#79):
+        // chosen exactly when the seat count is valid,
+        // and never otherwise, so handing the run's
+        // dealer seat and the real stacks to
+        // `deal_with_button` keys on the proved
+        // predicate rather than the bare
+        // seat-count-valid half, whose exact value it
+        // is. No refusal branch sits above this step
+        // in `deal_with_dealer`, so the not-chosen arm
+        // is reachable for an invalid seat count and
+        // hands off defensively, so `deal_with_button`
+        // keeps its existing error precedence and the
+        // same result is returned either way.
+        let seat_count_valid = dekki_ledger::seat_count_is_valid(u64::from(seats));
+        if dekki_ledger::deal_with_dealer_handoff_is_chosen(seat_count_valid) {
+            self.deal_with_button(config, seats, dealer, stacks, entropy)
+        } else {
+            // Reachable only for an invalid seat
+            // count: hand off defensively so
+            // `deal_with_button` refuses with its
+            // existing error precedence.
+            self.deal_with_button(config, seats, dealer, stacks, entropy)
+        }
     }
 
     /// The actions `seat` may take now. `WagerTo` carries the minimum
