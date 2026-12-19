@@ -155,3 +155,43 @@ transaction):
   `CoverNeverTieAtEnd`, `CoverNeverCapEnd` in `HeartsMatch.tla`) each
   fail as invariants under a temporary config, proving match end,
   multi-hand play, a tied ending, and the cap end are all reachable.
+
+## 9. Computer players
+
+Empty seats can be filled with computer players, so one to three
+humans can play a full match without waiting for a fourth person. A
+solo human can fill the other three seats with computers. Computer
+seats are modelled in [ComputerSeats.tla](../../spec/ComputerSeats.tla).
+
+- **Host controls:** Only the acting leader can add a computer player
+  to an empty seat or remove one, and only between hands. Adding to an
+  occupied seat is refused. Once a hand starts, its seats are pinned:
+  a hand never gains or loses a computer seat, so a change made
+  between hands applies from the next hand dealt. In the lobby, a
+  computer seat is marked **Seat N · Computer** ("Computer player")
+  rather than shown as open, and counts toward a full table.
+- **Starting a hand:** At least one human must be seated — a table of
+  computers alone never starts a hand. Computer seats count as
+  occupied and are dealt in like any other seat.
+- **How a computer plays:** A computer pass or play is a real move
+  under exactly the rules above, including the pass rotation, the
+  first-trick restriction, and hearts breaking; it is not a
+  turn-timer fallback. The strategy chooses only from the seat's
+  legal actions and sees only what a human in that seat could see —
+  its own hand, the cards already played this hand, the current
+  trick, the points each seat has taken, the match scores, and the
+  pass direction. It has no access to other players' hands or the
+  deck order, and the same view always produces the same choice, so
+  a hand replays identically. Computer seats take points, shoot the
+  moon, and score exactly like human seats.
+- **Pacing:** The service, not any player's client, applies each
+  computer move after a pacing delay (currently about 0.9 seconds
+  after the computer's turn starts), so humans can follow each pass
+  and play. Consecutive computer turns are paced one at a time. A
+  late or duplicated delivery has no effect once the seat has acted,
+  under the same turn-token rules as a human move.
+- **Disconnects:** Computer turns do not wait for any human to be
+  connected. If every human disconnects, computer seats keep playing
+  their turns; a human seat's own turn still waits for that player
+  (subject to the turn timer, if one is set). Disconnecting and
+  rejoining does not remove or pause a computer seat.
