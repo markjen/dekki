@@ -49,8 +49,8 @@ pub enum SeatingError {
     /// Connected rail members must fill open seats before the hand starts.
     #[error("a connected rail member is waiting for an open seat")]
     RailWaiting,
-    /// The hand needs at least two seated members.
-    #[error("not enough seated members")]
+    /// The hand needs at least two occupied seats, members or computers.
+    #[error("not enough occupied seats")]
     NotEnoughSeated,
     /// The seat does not hold a computer player.
     #[error("seat does not hold a computer player")]
