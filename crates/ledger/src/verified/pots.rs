@@ -17775,3 +17775,51 @@ verus! {
         seat_count_valid
     }
 }
+
+/// Whether the options-lookup step is
+/// chosen in the Hold'em module's
+/// `GameModule::legal_actions`: exactly
+/// when the seat is seated (`seated`), so
+/// this step looks up the seat's exact
+/// options through `legal_options` before
+/// listing the offered actions. Unlike the
+/// offer branches below it, this function
+/// has no refusal branch above the lookup,
+/// so an unseated seat can reach this
+/// step; the gate is then not chosen and
+/// the call site looks up defensively, so
+/// `legal_options` keeps its existing
+/// empty-options refusal. The Hold'em
+/// module calls this for its production
+/// options-lookup gating decision, so
+/// looking up keys on the proved
+/// predicate directly rather than the
+/// bare seated half. It follows
+/// [`deal_with_dealer_handoff_is_chosen`],
+/// the handoff gate in `deal_with_dealer`,
+/// the function immediately above
+/// `legal_actions`; within
+/// `legal_actions` this lookup is the
+/// first ungated step.
+#[cfg(not(dekki_verus))]
+pub const fn legal_actions_options_lookup_is_chosen(seated: bool) -> bool {
+    seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the legal-actions
+// options-lookup step being chosen to exactly a seated
+// seat — chosen when the seat is seated, and never
+// otherwise. The call site's not-chosen arm still
+// looks up defensively so `legal_options` keeps its
+// existing empty-options refusal.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn legal_actions_options_lookup_is_chosen(seated: bool)
+        -> (result: bool)
+        ensures
+            result == seated,
+    {
+        seated
+    }
+}

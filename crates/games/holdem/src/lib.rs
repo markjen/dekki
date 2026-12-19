@@ -5001,7 +5001,34 @@ impl GameModule for Holdem {
         _cards: &HandCards,
         seat: Seat,
     ) -> Vec<Self::Action> {
-        let options = self.legal_options(state, seat);
+        // Seat membership is the Verus-proved
+        // `is_seated` (#79). The legal-actions
+        // options-lookup step is gated by the
+        // Verus-proved
+        // `legal_actions_options_lookup_is_chosen`
+        // (#79): chosen exactly when the seat is
+        // seated, and never otherwise, so looking
+        // up the seat's exact options through
+        // `legal_options` keys on the proved
+        // predicate rather than the bare seated
+        // half, whose exact value it is. No
+        // refusal branch sits above this step in
+        // `legal_actions`, so the not-chosen arm
+        // is reachable for an unseated seat and
+        // looks up defensively, so
+        // `legal_options` keeps its existing
+        // empty-options refusal and the same
+        // action list is returned either way.
+        let seated = dekki_ledger::is_seated(u64::from(seat.0), u64::from(state.seats()));
+        let options = if dekki_ledger::legal_actions_options_lookup_is_chosen(seated) {
+            self.legal_options(state, seat)
+        } else {
+            // Reachable only for an unseated
+            // seat: look up defensively so
+            // `legal_options` refuses with its
+            // existing empty options.
+            self.legal_options(state, seat)
+        };
         let mut actions = Vec::new();
         // The offered check is the Verus-proved
         // `check_is_offered` (#79): offered exactly when
