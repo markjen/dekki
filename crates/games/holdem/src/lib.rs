@@ -6269,32 +6269,69 @@ impl GameModule for Holdem {
                 // proved predicate rather than the
                 // bare seated half, whose exact
                 // value it is.
-                dekki_ledger::showdown_seated_complete_contender_reveal_is_consistent(
-                    owner_is_seated,
-                    dekki_ledger::showdown_reveal_scan_is_chosen(owner_is_seated)
-                        && dekki_ledger::showdown_complete_contender_reveal_is_consistent(
-                            dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
-                            dekki_ledger::showdown_contender_reveal_is_consistent(
-                                dekki_ledger::seat_is_contender(state.folded[State::idx(owner)]),
-                                dekki_ledger::showdown_reveal_is_consistent(
-                                    dekki_ledger::seat_is_shown(count_u64(
-                                        showdown
-                                            .shown
-                                            .iter()
-                                            .filter(|&shown| shown == &owner)
-                                            .count(),
-                                    )),
-                                    dekki_ledger::seat_is_mucked(count_u64(
-                                        showdown
-                                            .mucked
-                                            .iter()
-                                            .filter(|&mucked| mucked == &owner)
-                                            .count(),
-                                    )),
+                // The reveal-consistency check
+                // step is gated by the
+                // Verus-proved
+                // `card_visible_reveal_consistency_check_is_chosen`
+                // (#79): chosen exactly when
+                // the showdown-hand match
+                // holds, and never otherwise,
+                // so computing the
+                // contender/shown/mucked
+                // reveal-consistency value
+                // keys on the proved
+                // predicate rather than the
+                // bare match half, whose
+                // exact value it is. The
+                // not-chosen arm still
+                // computes the same value
+                // defensively (through the
+                // shared closure, preserving
+                // the seated short-circuit
+                // before the folded-array
+                // read), so `card_visible`
+                // answers the same way
+                // either way.
+                let compute_reveal_consistency = || {
+                    dekki_ledger::showdown_seated_complete_contender_reveal_is_consistent(
+                        owner_is_seated,
+                        dekki_ledger::showdown_reveal_scan_is_chosen(owner_is_seated)
+                            && dekki_ledger::showdown_complete_contender_reveal_is_consistent(
+                                dekki_ledger::hand_is_complete(state.phase == Phase::Complete),
+                                dekki_ledger::showdown_contender_reveal_is_consistent(
+                                    dekki_ledger::seat_is_contender(
+                                        state.folded[State::idx(owner)],
+                                    ),
+                                    dekki_ledger::showdown_reveal_is_consistent(
+                                        dekki_ledger::seat_is_shown(count_u64(
+                                            showdown
+                                                .shown
+                                                .iter()
+                                                .filter(|&shown| shown == &owner)
+                                                .count(),
+                                        )),
+                                        dekki_ledger::seat_is_mucked(count_u64(
+                                            showdown
+                                                .mucked
+                                                .iter()
+                                                .filter(|&mucked| mucked == &owner)
+                                                .count(),
+                                        )),
+                                    ),
                                 ),
                             ),
-                        ),
-                )
+                    )
+                };
+                if dekki_ledger::card_visible_reveal_consistency_check_is_chosen(
+                    showdown_hand_match,
+                ) {
+                    compute_reveal_consistency()
+                } else {
+                    // Not chosen: no showdown
+                    // hand; compute the same
+                    // value defensively.
+                    compute_reveal_consistency()
+                }
             }
             _ => false,
         };
