@@ -107,6 +107,17 @@ String? heartsMemberIdOnSeat(SessionView session, int seat) {
   return null;
 }
 
+/// Whether [seat] is held by a computer player (#1563).
+///
+/// Computer seats hold no member, so [heartsNameOnSeat] cannot name
+/// them; the session lists them in `computer_seats` instead. A member
+/// seated at the same number wins, mirroring the lobby marking: the
+/// seat is then a human seat, whatever a stale list says.
+bool heartsIsComputerSeat(SessionView session, int seat) {
+  return heartsNameOnSeat(session, seat) == null &&
+      session.computerSeats.contains(seat);
+}
+
 /// One play of the current trick, attributed to its seat.
 typedef HeartsTrickPlay = ({int seat, PlayingCard card});
 

@@ -159,6 +159,25 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Pass 3 cards'), findsNothing);
     });
 
+    testWidgets('a computer seat is marked in the pass lines', (tester) async {
+      // Seat 1 holds a computer player (#1563): no member sits there,
+      // the session lists it in computer_seats, and it has passed.
+      final scenario = heartsPassScenario(passed: [true, false, false, false]);
+      scenario.session.members.removeWhere((member) => member.seatNumber == 1);
+      scenario.session.computerSeats.add(1);
+      final server = HeartsFakeServer(
+        session: scenario.session,
+        hearts: scenario.view,
+      );
+      await showHeartsTable(tester, server);
+
+      expect(
+        find.text('Pass 3 cards to Seat 1 · Computer (on your left)'),
+        findsOneWidget,
+      );
+      expect(find.text('Seat 1 · Computer passed'), findsOneWidget);
+    });
+
     testWidgets('a hold hand shows the hold note and no pass action', (
       tester,
     ) async {

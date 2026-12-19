@@ -270,5 +270,22 @@ void main() {
       expect(heartsNameOnSeat(session, 2), isNull);
       expect(heartsMemberIdOnSeat(session, 4), 'rowan');
     });
+
+    test('computer seats resolve from computer_seats, members win', () {
+      final session = SessionView(
+        viewerMemberId: 'rowan',
+        members: [
+          MemberView(memberId: 'priya', displayName: 'Priya', seatNumber: 1),
+          MemberView(memberId: 'rowan', displayName: 'Rowan', seatNumber: 4),
+        ],
+        // Seat 1 is stale in the list: Priya sits there, so it is a
+        // human seat. Seat 3 is simply open.
+        computerSeats: [1, 2],
+      );
+      expect(heartsIsComputerSeat(session, 1), isFalse);
+      expect(heartsIsComputerSeat(session, 2), isTrue);
+      expect(heartsIsComputerSeat(session, 3), isFalse);
+      expect(heartsIsComputerSeat(session, 4), isFalse);
+    });
   });
 }

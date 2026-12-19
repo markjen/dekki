@@ -213,8 +213,17 @@ class HeartsTableAdapter implements GameTableAdapter {
     if (seat == _viewerSeat(session)) {
       return 'You';
     }
-    return heartsNameOnSeat(session, seat) ??
-        (fallback.isNotEmpty ? fallback : 'Seat $seat');
+    final name = heartsNameOnSeat(session, seat);
+    if (name != null) {
+      return name;
+    }
+    // Computer seats hold no member (#1563): mark them in every
+    // in-hand line (pass target, passed, lead, trick, score) with the
+    // lobby's label instead of a bare seat number.
+    if (heartsIsComputerSeat(session, seat)) {
+      return 'Seat $seat · Computer';
+    }
+    return fallback.isNotEmpty ? fallback : 'Seat $seat';
   }
 
   String _passedLine(SessionView session, HeartsView view) {
