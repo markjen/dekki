@@ -24,8 +24,9 @@ use dekki_ledger::{
     apply_close_streets_call_is_chosen, apply_events_vector_creation_is_chosen,
     apply_next_cards_clone_is_chosen, apply_next_state_clone_is_chosen,
     apply_seat_index_lookup_is_chosen, apply_street_ready_computation_is_chosen,
-    apply_turn_advance_assignment_is_chosen, apply_wager_current_bet_update_is_chosen,
-    apply_wager_last_acted_bet_update_is_chosen, apply_wager_last_aggressor_update_is_chosen,
+    apply_trailing_unreachable_else_is_chosen, apply_turn_advance_assignment_is_chosen,
+    apply_wager_current_bet_update_is_chosen, apply_wager_last_acted_bet_update_is_chosen,
+    apply_wager_last_aggressor_update_is_chosen,
     apply_wager_last_full_raise_resize_absent_is_chosen,
     apply_wager_last_full_raise_resize_is_chosen, apply_wager_street_bet_update_is_chosen,
     automatic_action_is_available, automatic_action_is_unavailable,
@@ -9155,4 +9156,30 @@ fn apply_turn_advance_assignment_is_chosen_exactly_when_live_action_admissible()
     // the same way either way).
     assert!(apply_turn_advance_assignment_is_chosen(true));
     assert!(!apply_turn_advance_assignment_is_chosen(false));
+}
+
+#[test]
+fn apply_trailing_unreachable_else_is_chosen_exactly_when_live_action_admissible() {
+    // The Verus contract (#79) pins the
+    // apply trailing unreachable-else
+    // step being chosen to exactly an
+    // admissible live action. These
+    // cases pin the same answer at the
+    // API the Hold'em module calls for
+    // its trailing-else gating in
+    // `GameModule::apply`, where the
+    // gated admission chain above the
+    // step determines the admissible
+    // half true: an admissible live
+    // action always performs the
+    // trailing else's `debug_assert` and
+    // turn assignment, and an
+    // inadmissible one is never chosen
+    // (the trailing-else site then
+    // performs the same `debug_assert`
+    // and assignment defensively so the
+    // turn advances the same way either
+    // way).
+    assert!(apply_trailing_unreachable_else_is_chosen(true));
+    assert!(!apply_trailing_unreachable_else_is_chosen(false));
 }

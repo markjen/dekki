@@ -6011,14 +6011,50 @@ impl GameModule for Holdem {
                     next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
             }
         } else {
-            // Unreachable: the street-close branch
-            // above fixes the street-ready half false
-            // here.
-            debug_assert!(
-                false,
-                "turn-advance branch choice fell through: street_ready={street_ready}"
-            );
-            next.turn = next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+            // The trailing unreachable-else step
+            // is gated by the Verus-proved
+            // `apply_trailing_unreachable_else_is_chosen`
+            // (#79): chosen exactly when the
+            // live action is admissible, and
+            // never otherwise, so this step
+            // keys on the proved predicate
+            // rather than the bare fallthrough
+            // into the trailing else, whose
+            // exact admissible half it is. In
+            // this position the admissible
+            // half is therefore always true —
+            // determined by the refusal branch
+            // above it — so no other
+            // combination reaches it; it is
+            // kept as the proved, named
+            // decision, and the not-chosen arm
+            // is unreachable and performs the
+            // same `debug_assert` and turn
+            // assignment defensively, so the
+            // turn advances the same way
+            // either way. This branch itself
+            // remains unreachable: the
+            // street-close branch above fixes
+            // the street-ready half false here.
+            if dekki_ledger::apply_trailing_unreachable_else_is_chosen(live_action_admissible) {
+                debug_assert!(
+                    false,
+                    "turn-advance branch choice fell through: street_ready={street_ready}"
+                );
+                next.turn =
+                    next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; assert and
+                // assign defensively.
+                debug_assert!(
+                    false,
+                    "turn-advance branch choice fell through: street_ready={street_ready}"
+                );
+                next.turn =
+                    next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
+            }
         }
         Ok(Transition {
             state: next,
