@@ -392,11 +392,21 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
 
     // Following suit.
     if card == QUEEN_OF_SPADES {
-        // On a spade lead the queen is safe to shed: the ace or king
-        // behind takes her, or she wins a trick carrying no points.
-        // Only refuse when points already sit in the trick, because
-        // then winning it collects them.
-        return if trick_points == 0 { 1000 } else { -1000 };
+        // Shed her only when the ace or king is already in the trick
+        // and so is certain to take her — even when hearts already sit
+        // in that trick, since that winner collects them either way.
+        // Otherwise she is currently winning, and winning collects her
+        // own 13 points: hoping the ace or king sits behind is a
+        // gamble, so duck with another spade instead. Never feed her
+        // to a moon threat's trick.
+        if threat == Some(winner_seat) {
+            return -1000;
+        }
+        return if rank_value(winner_card) > rank_value(card) {
+            1000
+        } else {
+            -1000
+        };
     }
     let beats_winner = rank_value(card) > rank_value(winner_card);
     if !beats_winner {
@@ -696,6 +706,51 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Hearts already shed into that trick do not change it: the
+        // ace is taking them either way, so she still goes.
+        v.trick = vec![
+            (Seat(4), card(Rank::Ace, Suit::Spades)),
+            (Seat(2), card(Rank::King, Suit::Hearts)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn does_not_drop_the_queen_onto_low_spades() {
+        // Last to act on a low spade lead: playing the queen wins the
+        // trick and collects her own 13 points, so duck instead. The
+        // same holds earlier in the trick, where the ace or king
+        // behind is only a hope, and against a moon threat winning
+        // with the ace, whom she must not be fed to.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        let legal = plays(&[QUEEN_OF_SPADES, card(Rank::Five, Suit::Spades)]);
+        v.trick = vec![
+            (Seat(2), card(Rank::Two, Suit::Spades)),
+            (Seat(3), card(Rank::Three, Suit::Spades)),
+            (Seat(4), card(Rank::Four, Suit::Spades)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Spades)))
+        );
+        v.trick = vec![(Seat(4), card(Rank::Two, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Spades)))
+        );
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![(Seat(2), card(Rank::Ace, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Spades)))
         );
     }
 
