@@ -4521,7 +4521,34 @@ impl GameModule for Holdem {
     const RULES_VERSION: u32 = 1;
 
     fn composition(&self, _config: &Self::Config) -> Vec<Card> {
-        Card::standard_deck()
+        // The standard-deck step is gated by the
+        // Verus-proved
+        // `composition_standard_deck_is_chosen`
+        // (#79): chosen exactly when the deck
+        // holds the standard 52 cards, and never
+        // otherwise, so returning the standard
+        // deck as the hand's composition keys on
+        // the proved predicate rather than the
+        // bare deck count. `Card::standard_deck`
+        // builds exactly the 52-card deck, so
+        // that count is necessarily 52 here and
+        // the returning decision is unchanged.
+        // The gate's not-chosen arm is
+        // unreachable here and returns the deck
+        // defensively.
+        let deck = Card::standard_deck();
+        if dekki_ledger::composition_standard_deck_is_chosen(count_u64(deck.len())) {
+            deck
+        } else {
+            // Unreachable: `Card::standard_deck`
+            // builds exactly the 52-card deck.
+            debug_assert!(
+                false,
+                "standard-deck gate fell through: deck_count={}",
+                deck.len()
+            );
+            deck
+        }
     }
 
     fn deal(

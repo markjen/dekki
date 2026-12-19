@@ -43,14 +43,15 @@ use dekki_ledger::{
     close_streets_last_full_raise_reset_is_chosen, close_streets_resumption_return_is_chosen,
     close_streets_river_aggressor_reset_is_chosen, close_streets_runout_continuation_is_chosen,
     close_streets_street_advance_is_chosen, close_streets_street_bet_reset_is_chosen,
-    close_streets_turn_seating_is_chosen, config_invalid_blinds_refusal_is_chosen, config_is_valid,
-    config_refusal_absent_is_chosen, config_refusal_is_chosen,
-    configured_button_deal_is_admissible, configured_button_deal_refusal_absent_is_chosen,
-    configured_button_deal_refusal_is_chosen, configured_deal_is_admissible,
-    configured_deal_refusal_absent_is_chosen, configured_deal_refusal_is_chosen,
-    conserved_total_after_chips, contender_drop_absent_is_chosen, contender_drop_is_chosen,
-    contender_is_admissible, contender_is_rankable, contender_listing_absent_is_chosen,
-    contributes_to_layer, contribution_after_excess_debit, contribution_after_excess_return,
+    close_streets_turn_seating_is_chosen, composition_standard_deck_is_chosen,
+    config_invalid_blinds_refusal_is_chosen, config_is_valid, config_refusal_absent_is_chosen,
+    config_refusal_is_chosen, configured_button_deal_is_admissible,
+    configured_button_deal_refusal_absent_is_chosen, configured_button_deal_refusal_is_chosen,
+    configured_deal_is_admissible, configured_deal_refusal_absent_is_chosen,
+    configured_deal_refusal_is_chosen, conserved_total_after_chips,
+    contender_drop_absent_is_chosen, contender_drop_is_chosen, contender_is_admissible,
+    contender_is_rankable, contender_listing_absent_is_chosen, contributes_to_layer,
+    contribution_after_excess_debit, contribution_after_excess_return,
     contribution_after_moving_to_pot, contribution_consistent, count_contributor, count_winner,
     current_bet_consistent, current_pots_decomposed_extraction_is_chosen,
     current_pots_decomposed_return_is_chosen, current_pots_decomposition_is_chosen,
@@ -8758,4 +8759,22 @@ fn showdown_success_return_is_chosen_exactly_when_board_complete() {
     // and an incomplete board never does.
     assert!(showdown_success_return_is_chosen(true));
     assert!(!showdown_success_return_is_chosen(false));
+}
+
+#[test]
+fn composition_standard_deck_is_chosen_exactly_when_deck_count_is_52() {
+    // The Verus contract (#79) pins the composition
+    // standard-deck step being chosen to exactly
+    // a 52-card deck. These cases pin the same
+    // answer at the API the Hold'em module calls for
+    // its standard-deck gating in
+    // `GameModule::composition`, where
+    // `Card::standard_deck` builds the 52-card
+    // deck: a 52-card deck is always returned
+    // as the composition, and a deck of any
+    // other size never is.
+    assert!(composition_standard_deck_is_chosen(52));
+    assert!(!composition_standard_deck_is_chosen(51));
+    assert!(!composition_standard_deck_is_chosen(53));
+    assert!(!composition_standard_deck_is_chosen(0));
 }
