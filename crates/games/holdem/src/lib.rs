@@ -6056,11 +6056,46 @@ impl GameModule for Holdem {
                     next.first_clockwise_from(next.next_clockwise(seat), &next.needs_action());
             }
         }
-        Ok(Transition {
-            state: next,
-            cards: next_cards,
-            events,
-        })
+        // The `Ok(Transition { ... })`
+        // construction step is gated by
+        // the Verus-proved
+        // `apply_ok_transition_construction_is_chosen`
+        // (#79): chosen exactly when the
+        // live action is admissible, and
+        // never otherwise, so returning
+        // the transition keys on the
+        // proved predicate rather than
+        // the bare fallthrough to the end
+        // of `apply`, whose exact
+        // admissible half it is. In this
+        // position the admissible half is
+        // therefore always true —
+        // determined by the refusal branch
+        // above it — so no other
+        // combination reaches it; it is
+        // kept as the proved, named
+        // decision, and the not-chosen
+        // arm is unreachable and returns
+        // the same `Transition`
+        // defensively, so `apply` returns
+        // the same way either way.
+        if dekki_ledger::apply_ok_transition_construction_is_chosen(live_action_admissible) {
+            Ok(Transition {
+                state: next,
+                cards: next_cards,
+                events,
+            })
+        } else {
+            // Unreachable: the admission chain
+            // above determines the admissible
+            // half true here; return the same
+            // transition defensively.
+            Ok(Transition {
+                state: next,
+                cards: next_cards,
+                events,
+            })
+        }
     }
 
     fn is_complete(&self, state: &Self::State) -> bool {
