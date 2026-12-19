@@ -7449,8 +7449,9 @@ impl BigTwoRun {
     /// finished in the same position every time), one whenever the
     /// range is one through two hundred sixty-two thousand one hundred forty-four,
     /// and two hundred sixty-two thousand one hundred forty-four times it is the
-    /// range entry rounded up to a multiple of one hundred
-    /// thirty-one thousand seventy-two. Unoccupied positions do not widen it.
+    /// range entry rounded up to a multiple of two hundred
+    /// sixty-two thousand one hundred forty-four. Unoccupied positions do not
+    /// widen it.
     /// Validation matches [`Self::position_counts`]: only recorded
     /// results genuine under either ending count (the ending may be
     /// toggled between hands, #550), and a run whose numbering
@@ -36885,9 +36886,9 @@ mod tests {
             Some([Some(1); 4])
         );
 
-        // A spread past two hundred sixty-two thousand one hundred forty-four: one
-        // hundred thirty-one thousand seventy-four hands in one order and one
-        // in the swapped order leave every seat with occupied counts
+        // A spread past two hundred sixty-two thousand one hundred forty-four: two
+        // hundred sixty-two thousand one hundred forty-six hands in one order
+        // and one in the swapped order leave every seat with occupied counts
         // of two hundred sixty-two thousand one hundred forty-six and one, so every
         // range is two hundred sixty-two thousand one hundred forty-five and every
         // ceiling two-hundred-sixty-two-thousand-one-hundred-forty-fourth-range,
@@ -36918,8 +36919,8 @@ mod tests {
         // the range for each seat, rounded up, and half the ceiling
         // one-hundred-thirty-one-thousand-seventy-second-range, rounded
         // up: two hundred sixty-two thousand one hundred forty-four times it
-        // is the range rounded up to a multiple of one hundred
-        // thirty-one thousand seventy-two, and it is the floor
+        // is the range rounded up to a multiple of two hundred
+        // sixty-two thousand one hundred forty-four, and it is the floor
         // two-hundred-sixty-two-thousand-one-hundred-forty-fourth-range or one more.
         for (
             (
