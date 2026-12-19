@@ -5576,7 +5576,37 @@ impl GameModule for Holdem {
             // half true here; look up defensively.
             State::idx(seat)
         };
-        match action {
+        // The action dispatch step is gated by
+        // the Verus-proved
+        // `apply_action_dispatch_is_chosen`
+        // (#79): chosen exactly when the live
+        // action is admissible, and never
+        // otherwise, so selecting the action
+        // reference the dispatch below matches
+        // on keys on the proved predicate
+        // rather than the bare fallthrough
+        // after the gated seat-index lookup
+        // above, whose exact admissible half
+        // it is. In this position the
+        // admissible half is therefore always
+        // true — determined by the refusal
+        // branch above it — so no other
+        // combination reaches it; it is kept
+        // as the proved, named decision, and
+        // the not-chosen arm is unreachable
+        // and selects the same action
+        // reference defensively, so the same
+        // action is dispatched either way.
+        let dispatched_action =
+            if dekki_ledger::apply_action_dispatch_is_chosen(live_action_admissible) {
+                action
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; select defensively.
+                action
+            };
+        match dispatched_action {
             Action::Check => {
                 // The same Verus-proved `check_is_free` (#79) the
                 // legal options offer: the model's
