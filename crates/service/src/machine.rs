@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use dekki_auth::Principal;
+use dekki_auth::{Principal, PrincipalKind};
 use dekki_game_euchre::Config as EuchreConfig;
 use dekki_ledger::{AdjustKind, Entry, Limits, RequestId};
 use dekki_proto::v1::{
@@ -50,6 +50,40 @@ use crate::flow::{
 
 /// The creator's member ID.
 pub const OWNER_ID: MemberId = MemberId(1);
+
+/// The stable principal system commands commit under: timer timeouts
+/// and computer-seat moves (`spec/ComputerSeats.tla`
+/// `ComputerMovesByService`). It is never a credential: no token
+/// verifies to it, it only keys the receipt so a duplicate delivery
+/// replays instead of re-applying. The issuer is distinct from every
+/// real issuer, so it cannot collide with a user principal.
+#[must_use]
+pub fn system_principal() -> Principal {
+    Principal {
+        issuer: "dekki-system".to_owned(),
+        subject: "timer".to_owned(),
+        kind: PrincipalKind::Guest,
+    }
+}
+
+/// A computer seat's turn, as the pacing scheduler reads it (#1564,
+/// `spec/ComputerSeats.tla` `ComputerMove`): the hand and the turn
+/// token the delivery must carry as its expected turn token, so a
+/// retried or duplicated delivery applies at most once, and the flow
+/// seat to move. The scheduler waits out the pacing delay, then
+/// delivers [`TableCommand::ComputerAct`] for `hand_id` under
+/// [`system_principal`] with `token` as the expected turn token; if
+/// the turn has moved on, the processor refuses the stale token
+/// before the machine sees it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComputerTurn {
+    /// The hand the computer seat is to move in.
+    pub hand_id: String,
+    /// The computer flow seat to move.
+    pub seat: Seat,
+    /// The turn token of this turn.
+    pub token: u64,
+}
 
 /// The turn-timer durations the host may pick, in seconds (#581).
 /// `None` (off) is the default; any other duration is refused, so the
@@ -380,6 +414,21 @@ pub enum TableCommand {
         /// The per-game action, decoded from the wire slot.
         action: TurnAction,
     },
+    /// Apply the acting computer seat's move (#1564,
+    /// `spec/ComputerSeats.tla` `ComputerMove`): the service, and
+    /// only the service, moves for a computer seat, so the principal
+    /// must be [`system_principal`] and no wire command maps to this
+    /// variant. The move itself is chosen inside the machine from
+    /// that seat's view alone (`FlowState::computer_action`), never
+    /// supplied by the caller, and applies through the same path as
+    /// [`TableCommand::Act`]. The pacing scheduler delivers it after
+    /// the pacing delay with the turn's token as the expected turn
+    /// token (see [`ComputerTurn`]); a delivery for a hand or turn
+    /// that has moved on refuses and changes nothing.
+    ComputerAct {
+        /// The hand the computer move belongs to.
+        hand_id: String,
+    },
     /// Invalidate the active invite and issue the next epoch (owner only).
     /// The command carries the freshly minted code for the new epoch:
     /// the machine stores its envelope with the epoch bump, and the
@@ -646,6 +695,16 @@ pub enum TableError {
     /// The authenticated principal is not a member of this table.
     #[error("not a member of this table")]
     NotMember,
+    /// A computer-seat move was attempted by a principal other than
+    /// the system principal (#1564): only the service moves for a
+    /// computer seat, never a member's client.
+    #[error("only the service moves for a computer seat")]
+    NotSystemPrincipal,
+    /// A computer-seat move was delivered when no computer seat is
+    /// to act: a human's turn, no hand, or a complete hand. The
+    /// delivery is stale; nothing changes.
+    #[error("no computer seat is to act")]
+    NoComputerTurn,
     /// The session already has a minted invite (#73 invites slice):
     /// `MintInvite` runs once per session, and rotations use
     /// `RotateInvite`.
@@ -769,7 +828,8 @@ impl TableError {
                 | SeatingError::ComputerNotSupported => StatusClass::FailedPrecondition,
             },
             Self::InvalidRules | Self::InvalidTurnTimer => StatusClass::InvalidArgument,
-            Self::NotMember => StatusClass::PermissionDenied,
+            Self::NotMember | Self::NotSystemPrincipal => StatusClass::PermissionDenied,
+            Self::NoComputerTurn => StatusClass::FailedPrecondition,
             // Already in the requested state, like `GameUnchanged`.
             Self::InviteAlreadyMinted => StatusClass::FailedPrecondition,
             Self::Chips(error) => error.clone().status(),
@@ -843,6 +903,27 @@ impl TableMachine {
         Self {
             presence: Some(source),
         }
+    }
+
+    /// The computer turn awaiting its paced delivery, if the acting
+    /// seat is a computer seat (#1564): the scheduler reads this
+    /// after every commit, waits out the pacing delay, and delivers
+    /// [`TableCommand::ComputerAct`] against [`ComputerTurn::token`].
+    /// `None` for a human acting seat, no hand, a complete hand, or
+    /// a game with no computer strategy yet.
+    #[must_use]
+    pub fn computer_turn(&self, state: &SessionState) -> Option<ComputerTurn> {
+        let flow = state.flow.as_ref()?;
+        let (seat, _action) = flow.computer_action()?;
+        let token = flow.run.turn_token();
+        if token == 0 {
+            return None;
+        }
+        Some(ComputerTurn {
+            hand_id: flow.hand_id.clone(),
+            seat,
+            token,
+        })
     }
 }
 
@@ -969,6 +1050,47 @@ impl Machine for TableMachine {
 }
 
 impl TableMachine {
+    /// Apply one turn action for `seat` in the current hand: the
+    /// shared tail of `Act` (a member's move) and `ComputerAct`
+    /// (the service's move for a computer seat), so both commit the
+    /// same chip movements and public card events and advance the
+    /// turn token by the same step. The caller has already checked
+    /// the hand and resolved the seat.
+    fn apply_turn(
+        state: &SessionState,
+        seat: Seat,
+        action: &TurnAction,
+        ctx: &Context,
+    ) -> Result<Applied<SessionState, TableEvent>, TableError> {
+        let mut next = state.clone();
+        let mut flow_state = next.flow.take().expect("a flow exists");
+        let mut entropy = RequestEntropy::from_seed(ctx.seed);
+        let step = flow_state.run.apply_game(seat, action, &mut entropy)?;
+        flow_state.run = step.run;
+        let movements = step.movements;
+        // Settlement write-through (#288): commit the call or wager
+        // the action posted, and refund any uncalled excess the
+        // street close returned, in event order.
+        let request = RequestId(flow_state.run.turn_token());
+        let entries = apply_movements(&mut next.chips, &flow_state, &movements, request)?;
+        // Public card actions (#452) follow the chips, in the order
+        // the step produced them: the call that closed a street
+        // precedes the board it dealt and the showdown.
+        let public = public_card_events(&flow_state, step.public);
+        next.flow = Some(flow_state);
+        let mut events = vec![TableEvent::SessionChanged];
+        events.extend(
+            entries
+                .into_iter()
+                .map(|entry| TableEvent::ChipAdjusted { entry }),
+        );
+        events.extend(public);
+        Ok(Applied {
+            state: next,
+            events,
+        })
+    }
+
     /// The command's own transition, before the activity stamp.
     fn apply_command(
         &self,
@@ -1594,33 +1716,30 @@ impl TableMachine {
                 let seat = flow_state
                     .seat_of(actor)
                     .ok_or(TableError::Flow(FlowRefusal::not_seated()))?;
-                let mut next = state.clone();
-                let mut flow_state = next.flow.take().expect("a flow exists");
-                let mut entropy = RequestEntropy::from_seed(ctx.seed);
-                let step = flow_state.run.apply_game(seat, action, &mut entropy)?;
-                flow_state.run = step.run;
-                let movements = step.movements;
-                // Settlement write-through (#288): commit the call or
-                // wager the action posted, and refund any uncalled
-                // excess the street close returned, in event order.
-                let request = RequestId(flow_state.run.turn_token());
-                let entries = apply_movements(&mut next.chips, &flow_state, &movements, request)?;
-                // Public card actions (#452) follow the chips, in the
-                // order the step produced them: the call that closed a
-                // street precedes the board it dealt and the showdown.
-                let public = public_card_events(&flow_state, step.public);
-                next.flow = Some(flow_state);
-                let mut events = vec![TableEvent::SessionChanged];
-                events.extend(
-                    entries
-                        .into_iter()
-                        .map(|entry| TableEvent::ChipAdjusted { entry }),
-                );
-                events.extend(public);
-                Ok(Applied {
-                    state: next,
-                    events,
-                })
+                Self::apply_turn(state, seat, action, ctx)
+            }
+            TableCommand::ComputerAct { hand_id } => {
+                // Only the service moves for a computer seat
+                // (`ComputerMovesByService`): a member's client can
+                // never deliver this, however it is constructed.
+                if *principal != system_principal() {
+                    return Err(TableError::NotSystemPrincipal);
+                }
+                let flow_state = state
+                    .flow
+                    .as_ref()
+                    .ok_or(TableError::Flow(FlowRefusal::no_hand()))?;
+                if flow_state.hand_id != *hand_id {
+                    return Err(TableError::Flow(FlowRefusal::wrong_hand()));
+                }
+                // The move is chosen here, from the acting computer
+                // seat's view alone; the caller supplies no action.
+                // No computer seat to act means the delivery is
+                // stale (the turn moved on) and changes nothing.
+                let (seat, action) = flow_state
+                    .computer_action()
+                    .ok_or(TableError::NoComputerTurn)?;
+                Self::apply_turn(state, seat, &action, ctx)
             }
             TableCommand::RotateInvite { invite } => {
                 let actor = state
@@ -5734,6 +5853,225 @@ mod tests {
             ]
         );
         assert_eq!(hand_view(&begun.state, OWNER_ID).own_cards.len(), 13);
+    }
+
+    /// A begun solo Big Two hand: the owner in seat 1, computers in
+    /// seats 2-4 (#1564).
+    fn solo_big_two_hand() -> (TableMachine, Principal, SessionState) {
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let mut state = SessionState::create(
+            "Solo game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: big_two_rules(),
+            },
+        )
+        .expect("select succeeds")
+        .state;
+        let lifecycle = state.lifecycle().clone();
+        let seating = state
+            .seating
+            .as_mut()
+            .expect("selecting a game seats the owner");
+        for seat in 2..=4 {
+            seating
+                .add_computer(&lifecycle, OWNER_ID, seat)
+                .expect("the host adds a computer");
+        }
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("the owner and three computers start a hand")
+        .state;
+        (machine, owner, state)
+    }
+
+    #[test]
+    fn computer_act_drives_a_solo_hand_to_completion() {
+        // spec/ComputerSeats.tla ComputerMove (#1564): the service
+        // applies each computer seat's move through ComputerAct, one
+        // turn token per move, and the human moves through Act. The
+        // whole hand completes that way, and every public play by a
+        // computer seat is recorded under its reserved member id.
+        use dekki_table::seating::computer_seat;
+        let (machine, owner, mut state) = solo_big_two_hand();
+        let system = system_principal();
+        let mut computer_plays = 0;
+        for _ in 0..500 {
+            if state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .is_complete()
+            {
+                break;
+            }
+            if let Some(turn) = machine.computer_turn(&state) {
+                assert_eq!(turn.hand_id, "hand-1");
+                assert!((2..=4).contains(&turn.seat.0), "a computer seat moves");
+                assert_eq!(machine.turn_token(&state), Some(turn.token));
+                let applied = apply(
+                    &machine,
+                    &state,
+                    &system,
+                    &TableCommand::ComputerAct {
+                        hand_id: turn.hand_id.clone(),
+                    },
+                )
+                .expect("the service moves for the computer seat");
+                for event in &applied.events {
+                    if let TableEvent::CardsPlayed { member, .. } = event {
+                        assert!(
+                            computer_seat(*member).is_some(),
+                            "computer plays record the reserved id"
+                        );
+                        computer_plays += 1;
+                    }
+                }
+                state = applied.state;
+                assert_eq!(
+                    machine.turn_token(&state),
+                    Some(turn.token + 1),
+                    "one move per turn token"
+                );
+            } else {
+                // The human's turn: no computer turn is offered, and
+                // the owner moves through Act. The strategy entry
+                // point restricted to seat 1 picks a legal move.
+                let (_seat, action) = state
+                    .flow
+                    .as_ref()
+                    .expect("a flow exists")
+                    .run
+                    .computer_action(&[Seat(1)])
+                    .expect("the human has a move");
+                state = apply(
+                    &machine,
+                    &state,
+                    &owner,
+                    &TableCommand::Act {
+                        hand_id: "hand-1".to_owned(),
+                        action,
+                    },
+                )
+                .expect("the owner moves")
+                .state;
+            }
+        }
+        assert!(
+            state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .is_complete(),
+            "the solo hand completes"
+        );
+        assert!(computer_plays > 0, "computers played cards");
+        assert_eq!(machine.computer_turn(&state), None, "complete hand");
+    }
+
+    #[test]
+    fn computer_act_refuses_members_stale_and_wrong_hand() {
+        // ComputerMovesByService: a member can never deliver a
+        // computer move. A delivery naming another hand, or arriving
+        // on a human's turn, is stale and changes nothing.
+        let (machine, owner, mut state) = solo_big_two_hand();
+        let system = system_principal();
+        // Drive to the first computer turn.
+        while machine.computer_turn(&state).is_none() {
+            let (_seat, action) = state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .computer_action(&[Seat(1)])
+                .expect("the human has a move");
+            state = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::Act {
+                    hand_id: "hand-1".to_owned(),
+                    action,
+                },
+            )
+            .expect("the owner moves")
+            .state;
+        }
+        let token = machine.turn_token(&state);
+        let refused = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::ComputerAct {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect_err("a member cannot move for a computer seat");
+        assert_eq!(refused, TableError::NotSystemPrincipal);
+        assert_eq!(refused.status(), StatusClass::PermissionDenied);
+        let refused = apply(
+            &machine,
+            &state,
+            &system,
+            &TableCommand::ComputerAct {
+                hand_id: "hand-99".to_owned(),
+            },
+        )
+        .expect_err("a delivery for another hand refuses");
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        assert_eq!(machine.turn_token(&state), token, "refusals change nothing");
+        // Drive the computers until the human is to act, then a
+        // further delivery is stale.
+        while machine.computer_turn(&state).is_some() {
+            state = apply(
+                &machine,
+                &state,
+                &system,
+                &TableCommand::ComputerAct {
+                    hand_id: "hand-1".to_owned(),
+                },
+            )
+            .expect("the service moves for the computer seat")
+            .state;
+        }
+        assert!(
+            !state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .is_complete(),
+            "the human still has a turn"
+        );
+        let token = machine.turn_token(&state);
+        let refused = apply(
+            &machine,
+            &state,
+            &system,
+            &TableCommand::ComputerAct {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect_err("no computer seat is to act on the human's turn");
+        assert_eq!(refused, TableError::NoComputerTurn);
+        assert_eq!(refused.status(), StatusClass::FailedPrecondition);
+        assert_eq!(machine.turn_token(&state), token, "refusals change nothing");
     }
 
     #[test]
