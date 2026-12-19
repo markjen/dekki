@@ -295,6 +295,19 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     return _submit(ApplyCommandRequest(setSeat: change));
   }
 
+  /// Fills open seat [seat] with a computer player, or empties a
+  /// computer seat (#1563). Leader-only and between hands only; the
+  /// server re-checks (`spec/ComputerSeats.tla`), and the refreshed
+  /// view lists the seat in `SessionView.computer_seats`.
+  Future<void> _setComputerSeat(int seat, {required bool add}) {
+    final change = ComputerSeatChange(seatNumber: seat);
+    return _submit(
+      add
+          ? ApplyCommandRequest(addComputerSeat: change)
+          : ApplyCommandRequest(removeComputerSeat: change),
+    );
+  }
+
   Future<void> _showMemberSheet(LobbyViewModel model, MemberView member) async {
     final session = model.session;
     final isViewer = member.memberId == session.viewerMemberId;
@@ -1090,13 +1103,24 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
     final member = seat.member;
     if (member == null && seat.isComputer) {
       // Computer seats hold no member (#1563): mark the seat as a
-      // computer player instead of offering it as open. Host
-      // add/remove controls are a later slice, so no tap action.
+      // computer player instead of offering it as open. The leader
+      // can empty it between hands.
       return ListTile(
         key: ValueKey('lobby-seat-${seat.seatNumber}'),
         leading: const ExcludeSemantics(child: CircleAvatar(child: Text('AI'))),
         title: Text('Seat ${seat.seatNumber} · Computer'),
         subtitle: const Text('Computer player'),
+        trailing: interactive && model.canManageComputerSeats
+            ? TextButton(
+                key: ValueKey('lobby-remove-computer-${seat.seatNumber}'),
+                onPressed: _sending
+                    ? null
+                    : () => unawaited(
+                        _setComputerSeat(seat.seatNumber, add: false),
+                      ),
+                child: const Text('Remove'),
+              )
+            : null,
       );
     }
     if (member == null) {
@@ -1108,6 +1132,19 @@ class _LobbyScreenState extends State<LobbyScreen> with WidgetsBindingObserver {
         leading: const ExcludeSemantics(child: CircleAvatar(child: Text('·'))),
         title: Text('Seat ${seat.seatNumber} open'),
         subtitle: const Text('Open seat'),
+        // The leader can fill the seat with a computer player
+        // (#1563) or tap the row to seat a rail member instead.
+        trailing: interactive && model.canManageComputerSeats
+            ? TextButton(
+                key: ValueKey('lobby-add-computer-${seat.seatNumber}'),
+                onPressed: _sending
+                    ? null
+                    : () => unawaited(
+                        _setComputerSeat(seat.seatNumber, add: true),
+                      ),
+                child: const Text('Add computer'),
+              )
+            : null,
         onTap: interactive && model.viewerIsLeader
             ? () => unawaited(
                 _seatMemberPicker(model, seatNumber: seat.seatNumber),

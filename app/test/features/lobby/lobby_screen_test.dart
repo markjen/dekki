@@ -46,6 +46,59 @@ void main() {
     await sync.dispose();
   });
 
+  testWidgets('leader adds and removes computer seats (#1563)', (tester) async {
+    final transport = _Transport()
+      ..members = _members(seated: 1)
+      ..computerSeats = [2];
+    final commands = _CommandTransport();
+    final sync = _sync(transport);
+    await _show(tester, sync, commands);
+
+    // Open seats offer Add computer; the computer seat offers Remove.
+    expect(find.text('Add computer'), findsNWidgets(2));
+    expect(find.text('Remove'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('lobby-add-computer-3')));
+    await tester.pumpAndSettle();
+    expect(commands.submitted, hasLength(1));
+    expect(
+      commands.submitted.single.whichCommand(),
+      ApplyCommandRequest_Command.addComputerSeat,
+    );
+    expect(commands.submitted.single.addComputerSeat.seatNumber, 3);
+
+    await tester.tap(find.byKey(const ValueKey('lobby-remove-computer-2')));
+    await tester.pumpAndSettle();
+    expect(commands.submitted, hasLength(2));
+    expect(
+      commands.submitted.last.whichCommand(),
+      ApplyCommandRequest_Command.removeComputerSeat,
+    );
+    expect(commands.submitted.last.removeComputerSeat.seatNumber, 2);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
+  testWidgets('non-leader sees no computer-seat controls (#1563)', (
+    tester,
+  ) async {
+    final transport = _Transport()
+      ..viewerId = 'sam'
+      ..members = _members(seated: 2)
+      ..computerSeats = [3];
+    final sync = _sync(transport);
+    await _show(tester, sync, _CommandTransport());
+
+    expect(find.text('Seat 3 · Computer'), findsOneWidget);
+    expect(find.text('Seat 4 open'), findsOneWidget);
+    expect(find.text('Add computer'), findsNothing);
+    expect(find.text('Remove'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await sync.dispose();
+  });
+
   testWidgets('only the viewer can open their chip ledger from Stack', (
     tester,
   ) async {
