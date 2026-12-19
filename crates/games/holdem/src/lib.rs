@@ -5920,7 +5920,36 @@ impl GameModule for Holdem {
         // the proved, named decision, and the trailing
         // `else` is unreachable and advances the turn
         // the same way defensively.
-        let street_ready = next.street_ready();
+        // The street-ready computation step is
+        // gated by the Verus-proved
+        // `apply_street_ready_computation_is_chosen`
+        // (#79): chosen exactly when the live
+        // action is admissible, and never
+        // otherwise, so computing whether the
+        // street is ready keys on the proved
+        // predicate rather than the bare
+        // fallthrough after the gated action
+        // dispatch above, whose exact admissible
+        // half it is. In this position the
+        // admissible half is therefore always
+        // true — determined by the refusal
+        // branch above it — so no other
+        // combination reaches it; it is kept
+        // as the proved, named decision, and
+        // the not-chosen arm is unreachable
+        // and computes `street_ready`
+        // defensively, so the same value feeds
+        // the street-close decision below
+        // either way.
+        let street_ready =
+            if dekki_ledger::apply_street_ready_computation_is_chosen(live_action_admissible) {
+                next.street_ready()
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; compute defensively.
+                next.street_ready()
+            };
         if dekki_ledger::street_close_is_chosen(street_ready) {
             self.close_streets(&mut next, &mut next_cards, &mut events)?;
         } else if dekki_ledger::turn_advance_is_chosen(street_ready) {
