@@ -422,6 +422,25 @@ mod tests {
     }
 
     #[test]
+    fn leads_its_highest_single_into_a_seat_with_one_card() {
+        // Complement of `leads_a_pair_not_a_low_single_into_a_seat_with_one_card`:
+        // with only singles to lead, the highest single is exempt from
+        // the risky-single penalty, so it is led instead of a low
+        // single the threatened seat could easily follow to go out.
+        let hand = vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+        ];
+        let v = view(hand.clone(), Vec::new(), [3, 1, 9, 9]);
+        let legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::King, Suit::Diamonds)]))
+        );
+    }
+
+    #[test]
     fn hand_cost_counts_rank_groups_and_credits_high_cards() {
         assert_eq!(hand_cost(&[]), 0);
         assert_eq!(hand_cost(&[card(Rank::Four, Suit::Hearts)]), 2);
