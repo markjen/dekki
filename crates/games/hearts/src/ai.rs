@@ -44,9 +44,10 @@
 //!   queen still out.
 //! - **The moon:** when one opponent has taken every point so far and
 //!   the total is large enough to matter, the strategy stops feeding
-//!   that seat points and tries to take a point itself; when it has
-//!   taken every point itself and still holds the high cards to keep
-//!   winning, it plays to take the rest.
+//!   that seat points — including points shed into a trick that seat,
+//!   still to act behind, could overtake — and tries to take a point
+//!   itself; when it has taken every point itself and still holds
+//!   the high cards to keep winning, it plays to take the rest.
 
 use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
 
@@ -197,6 +198,28 @@ impl SeatView {
         (1..=4)
             .map(Seat)
             .find(|seat| *seat != self.seat && self.taken_points[seat_index(*seat)] == total)
+    }
+
+    /// Whether `threat` is still to act in the current trick and could
+    /// overtake `winner_card` in the led suit: the threat has not
+    /// played yet, is not known void in the led suit, and some higher
+    /// card of that suit is neither seen nor in this seat's hand.
+    /// Points shed into such a trick may land on the threat, who
+    /// wants them, even though another seat is winning as it stands.
+    fn moon_threat_behind_can_overtake(&self, threat: Seat, led: Suit, winner_card: Card) -> bool {
+        if threat == self.seat || self.trick.iter().any(|(seat, _)| *seat == threat) {
+            return false;
+        }
+        if self.known_voids(led).contains(&threat) {
+            return false;
+        }
+        Rank::ALL
+            .iter()
+            .filter(|rank| **rank > winner_card.rank())
+            .any(|rank| {
+                let card = Card::new(*rank, led);
+                !self.seen(card) && !self.hand.contains(&card)
+            })
     }
 
     /// Whether this seat has taken every point so far and might shoot
@@ -358,6 +381,11 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         .map_or(view.trick[0].0, |(seat, _)| *seat);
     let last = view.trick.len() == 3;
     let following = card.suit() == led;
+    // Points shed now feed the moon threat not only when it is
+    // winning as the trick stands, but also when it is still to act
+    // behind and could overtake the current winner to collect them.
+    let threat_can_overtake =
+        threat.is_some_and(|seat| view.moon_threat_behind_can_overtake(seat, led, winner_card));
 
     if shooting {
         // Take every trick, and take points when offered.
@@ -375,8 +403,8 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // Discarding: shed danger. The queen first, then the ace and
         // king of spades while she is out, then high hearts, then the
         // highest card. Against a moon threat, do not feed points to
-        // the threatening seat's trick.
-        if threat == Some(winner_seat) && points(card) > 0 {
+        // a trick it is winning or could still overtake from behind.
+        if (threat == Some(winner_seat) || threat_can_overtake) && points(card) > 0 {
             return -500 + rank_value(card);
         }
         return match (card.suit(), card.rank()) {
@@ -398,8 +426,9 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // Otherwise she is currently winning, and winning collects her
         // own 13 points: hoping the ace or king sits behind is a
         // gamble, so duck with another spade instead. Never feed her
-        // to a moon threat's trick.
-        if threat == Some(winner_seat) {
+        // to a moon threat's trick, including one it could overtake
+        // from behind (the king winning with the ace still unseen).
+        if threat == Some(winner_seat) || threat_can_overtake {
             return -1000;
         }
         return if rank_value(winner_card) > rank_value(card) {
@@ -838,6 +867,84 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn does_not_shed_points_a_moon_threat_behind_could_overtake_for() {
+        // Seat 2 has taken every point so far (10) and is still to act
+        // behind this seat. Another seat is winning as the trick
+        // stands, but seat 2 wants points and could overtake to
+        // collect anything shed now, so the queen and the heart stay.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![
+            (Seat(4), card(Rank::Five, Suit::Diamonds)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+        // The ace of diamonds winning cannot be overtaken, so the
+        // queen is safe to shed onto that trick.
+        v.trick = vec![
+            (Seat(4), card(Rank::Ace, Suit::Diamonds)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // A threat known void in the led suit cannot overtake either:
+        // seat 2 failed to follow diamonds in a completed trick.
+        v.trick = vec![
+            (Seat(4), card(Rank::Five, Suit::Diamonds)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Diamonds)),
+            (Seat(1), card(Rank::Six, Suit::Diamonds)),
+            (Seat(2), card(Rank::Four, Suit::Clubs)),
+            (Seat(3), card(Rank::Seven, Suit::Diamonds)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn does_not_drop_the_queen_on_the_king_with_a_moon_threat_behind() {
+        // Seat 2 (every point so far) is still to act behind, the king
+        // of spades is winning, and the ace is unseen: seat 2 could
+        // overtake with the ace and collect the queen, so duck. Once
+        // the ace has been seen, the king cannot be overtaken and she
+        // goes on him as usual.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![
+            (Seat(4), card(Rank::King, Suit::Spades)),
+            (Seat(3), card(Rank::Three, Suit::Spades)),
+        ];
+        let legal = plays(&[QUEEN_OF_SPADES, card(Rank::Five, Suit::Spades)]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Spades)))
+        );
+        v.played = vec![(Seat(2), card(Rank::Ace, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
