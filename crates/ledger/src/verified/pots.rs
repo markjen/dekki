@@ -17615,3 +17615,57 @@ verus! {
         seat_count_valid
     }
 }
+
+/// Whether the button-draw step is chosen
+/// in the Hold'em module's
+/// `GameModule::deal_with_stacks`: exactly
+/// when the configured deal is admissible
+/// (`configured_deal_admissible`), so this
+/// step draws the button seat among the
+/// eligible seats that hold chips. The
+/// configured-deal refusal branch above it
+/// in `deal_with_stacks` returns for an
+/// inadmissible configured deal, so that
+/// half is necessarily true when this step
+/// runs and the button-draw step is always
+/// chosen. An inadmissible configured deal
+/// never draws a button. The Hold'em
+/// module calls this for its production
+/// button-draw gating decision, so drawing
+/// keys on the proved predicate directly
+/// rather than the bare
+/// configured-deal-admissible half. It
+/// follows [`deal_with_button_handoff_is_chosen`],
+/// the final handoff gate in `deal`, the
+/// function immediately above
+/// `deal_with_stacks`; within
+/// `deal_with_stacks` the config, seat
+/// count, stacks, eligibility, player
+/// count, admissibility, and refusal steps
+/// above this step are already gated, so
+/// this button draw is the first ungated
+/// step.
+#[cfg(not(dekki_verus))]
+pub const fn deal_with_stacks_button_draw_is_chosen(configured_deal_admissible: bool) -> bool {
+    configured_deal_admissible
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the deal-with-stacks
+// button-draw step being chosen to exactly an
+// admissible configured deal (which the
+// configured-deal refusal branch above it in the
+// Hold'em module's `deal_with_stacks` has
+// established by returning for an inadmissible
+// configured deal) — chosen when the configured
+// deal is admissible, and never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_with_stacks_button_draw_is_chosen(configured_deal_admissible: bool)
+        -> (result: bool)
+        ensures
+            result == configured_deal_admissible,
+    {
+        configured_deal_admissible
+    }
+}
