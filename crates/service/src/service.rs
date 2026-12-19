@@ -2628,6 +2628,7 @@ mod tests {
         // can mark them. No command adds a computer seat yet, so the
         // test fills them on the seat map directly, as the machine
         // tests do.
+        use dekki_table::command::Machine as _;
         let service = Service::new(MemoryStore::default(), dekki_auth::TestVerifier);
         let owner = principal("owner");
         let machine = TableMachine::default();
