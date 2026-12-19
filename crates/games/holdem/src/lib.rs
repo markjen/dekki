@@ -3951,7 +3951,30 @@ impl Holdem {
                 "board refusal branch choice fell through: board_complete={board_complete}"
             );
         }
-        let board: [Card; 5] = board_cards.try_into().map_err(|_| Error::IllegalAction)?;
+        // The board-conversion step is gated by the
+        // Verus-proved `showdown_board_conversion_is_chosen`
+        // (#79): chosen exactly when the board is complete,
+        // and never otherwise, so converting the five
+        // community cards to the fixed board array keys on
+        // the proved predicate rather than the bare
+        // board-complete half, whose exact value it is.
+        // The board-refusal branch above returns for an
+        // incomplete board, so that half is necessarily
+        // true here and the conversion decision is
+        // unchanged. The gate's not-chosen arm is
+        // unreachable here and converts defensively.
+        let board: [Card; 5] = if dekki_ledger::showdown_board_conversion_is_chosen(board_complete)
+        {
+            board_cards.try_into().map_err(|_| Error::IllegalAction)?
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "board-conversion gate fell through: board_complete={board_complete}"
+            );
+            board_cards.try_into().map_err(|_| Error::IllegalAction)?
+        };
         let mut hole = Vec::with_capacity(contenders.len());
         for &seat in &contenders {
             let hand = cards.cards_in(Zone::Hand(seat));
