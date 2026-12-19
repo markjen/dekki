@@ -257,6 +257,14 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     final actorId = session.hasActiveHand()
         ? session.activeHand.actingMemberId
         : '';
+    // The acting player's table seat (#1564): the only way to ring a
+    // computer chip, which holds no member for actorId to match.
+    // Absent from an older server, in which case no computer chip
+    // rings, as before.
+    final actingSeat =
+        session.hasActiveHand() && session.activeHand.hasActingSeatNumber()
+        ? session.activeHand.actingSeatNumber
+        : null;
     final yourTurn = actorId.isNotEmpty && actorId == session.viewerMemberId;
     var turnLabel = 'Waiting for the next turn';
     if (yourTurn) {
@@ -374,7 +382,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _seatRow(session, seats, actorId, 1, backRowSize),
+                _seatRow(session, seats, actorId, actingSeat, 1, backRowSize),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Center(
@@ -385,6 +393,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
                   session,
                   seats,
                   actorId,
+                  actingSeat,
                   backRowSize + 1,
                   widget.seatCount.value,
                 ),
@@ -480,6 +489,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     SessionView session,
     Map<int, MemberView> seats,
     String actorId,
+    int? actingSeat,
     int first,
     int last,
   ) {
@@ -489,7 +499,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
       runSpacing: 4,
       children: [
         for (var number = first; number <= last; number++)
-          _seat(session, seats[number], actorId, number),
+          _seat(session, seats[number], actorId, actingSeat, number),
       ],
     );
   }
@@ -498,6 +508,7 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
     SessionView session,
     MemberView? player,
     String actorId,
+    int? actingSeat,
     int number,
   ) {
     final key = ValueKey('table-seat-$number');
@@ -515,6 +526,9 @@ class _TableScreenState extends State<TableScreen> with WidgetsBindingObserver {
           initials: 'PC',
           avatarColorIndex: number - 1,
           compact: widget.seatCount.value >= 9,
+          // The acting computer gets the to-act ring like a member
+          // (#1564); the custom tag keeps naming it Computer.
+          status: actingSeat == number ? SeatStatus.toAct : SeatStatus.normal,
           customTag: 'Computer',
           extraSemantics: 'seat $number, computer player',
         );

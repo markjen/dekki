@@ -2396,6 +2396,14 @@ pub struct HandView {
     /// (#367).
     #[prost(message, repeated, tag="16")]
     pub hand_contributions: ::prost::alloc::vec::Vec<MemberAmount>,
+    /// The table seat number (1-based, as in `MemberView.seat_number`
+    /// and `SessionView.computer_seats`) of the player to act, when
+    /// someone is to act. `acting_member_id` alone cannot name a
+    /// computer seat: a computer holds no member, so clients could not
+    /// tell which computer chip is to act (#1564). Absent when nobody
+    /// is to act, and from a server that predates the field.
+    #[prost(uint32, optional, tag="17")]
+    pub acting_seat_number: ::core::option::Option<u32>,
 }
 impl ::prost::Name for HandView {
 const NAME: &'static str = "HandView";

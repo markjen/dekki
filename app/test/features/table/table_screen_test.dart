@@ -443,6 +443,7 @@ void main() {
     // "Computer is to act". The chip has no member details to open.
     final transport = _Transport()
       ..actor = 'reserved-computer-id'
+      ..actingSeatNumber = 3
       ..computerSeats = [2, 3]
       ..members = [
         MemberView(memberId: 'viewer', displayName: 'Jordan', seatNumber: 1),
@@ -458,10 +459,20 @@ void main() {
         find.bySemanticsLabel('Computer, seat 2, computer player'),
         findsOneWidget,
       );
+      // The acting computer (seat 3) carries the to-act status/ring;
+      // the other computer chip does not (#1564).
       expect(
-        find.bySemanticsLabel('Computer, seat 3, computer player'),
+        find.bySemanticsLabel('Computer, to act, seat 3, computer player'),
         findsOneWidget,
       );
+      final actingChip = tester.widget<DekkiSeat>(
+        find.byKey(const ValueKey('table-seat-3')),
+      );
+      expect(actingChip.status, SeatStatus.toAct);
+      final waitingChip = tester.widget<DekkiSeat>(
+        find.byKey(const ValueKey('table-seat-2')),
+      );
+      expect(waitingChip.status, SeatStatus.normal);
       // Seat 4 has neither a member nor a computer: still empty.
       expect(find.bySemanticsLabel('Seat 4, empty'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('table-seat-2')));
@@ -540,6 +551,7 @@ class _Transport implements TableReadTransport {
     MemberView(memberId: 'other', displayName: 'Taylor', seatNumber: 2),
   ];
   var computerSeats = <int>[];
+  int? actingSeatNumber;
   // The version `readHead` reports: bump it to simulate the server
   // publishing a new snapshot, which makes the sync re-fetch it.
   var version = Int64.ZERO;
@@ -557,6 +569,7 @@ class _Transport implements TableReadTransport {
       selectedRules: GameRules(game: game),
       activeHand: HandView(
         actingMemberId: actor,
+        actingSeatNumber: actingSeatNumber,
         ownCards: ownCards,
         turnDeadlineUnixMs: deadline,
       ),
