@@ -4445,12 +4445,42 @@ impl Holdem {
                 ranks: result.ranks,
             }));
         }
-        events.push(Event::Showdown {
-            pots: pot_list,
-            awards,
-            shown: result.shown,
-            mucked: result.mucked,
-        });
+        // The event-push step is gated by the
+        // Verus-proved
+        // `showdown_event_push_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so pushing
+        // the showdown event after the outcome is
+        // recorded keys on the proved predicate rather
+        // than the bare board-complete half, whose
+        // exact value it is. The board-refusal branch
+        // above returns for an incomplete board, so
+        // that half is necessarily true here and the
+        // pushing decision is unchanged. The gate's
+        // not-chosen arm is unreachable here and
+        // pushes defensively.
+        if dekki_ledger::showdown_event_push_is_chosen(board_complete) {
+            events.push(Event::Showdown {
+                pots: pot_list,
+                awards,
+                shown: result.shown,
+                mucked: result.mucked,
+            });
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "event-push gate fell through: \
+                 board_complete={board_complete}"
+            );
+            events.push(Event::Showdown {
+                pots: pot_list,
+                awards,
+                shown: result.shown,
+                mucked: result.mucked,
+            });
+        }
         Ok(())
     }
 }
