@@ -5488,7 +5488,35 @@ impl GameModule for Holdem {
             // half true here; clone defensively.
             state.clone()
         };
-        let mut next_cards = cards.clone();
+        // The next-cards clone step is gated by
+        // the Verus-proved
+        // `apply_next_cards_clone_is_chosen`
+        // (#79): chosen exactly when the live
+        // action is admissible, and never
+        // otherwise, so cloning the cards to
+        // apply the action into keys on the
+        // proved predicate rather than the
+        // bare fallthrough after the gated
+        // next-state clone above, whose exact
+        // admissible half it is. In this
+        // position the admissible half is
+        // therefore always true — determined
+        // by the refusal branch above it — so
+        // no other combination reaches it; it
+        // is kept as the proved, named
+        // decision, and the not-chosen arm is
+        // unreachable and clones defensively,
+        // so the same next cards are produced
+        // either way.
+        let mut next_cards =
+            if dekki_ledger::apply_next_cards_clone_is_chosen(live_action_admissible) {
+                cards.clone()
+            } else {
+                // Unreachable: the admission chain
+                // above determines the admissible
+                // half true here; clone defensively.
+                cards.clone()
+            };
         let mut events = Vec::new();
         let i = State::idx(seat);
         match action {
