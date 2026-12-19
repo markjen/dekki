@@ -4597,7 +4597,32 @@ impl GameModule for Holdem {
                 "deal wrong seat count refusal branch choice fell through"
             );
         }
-        let stacks = vec![config.starting_stack; usize::from(seats)];
+        // The equal-stacks step is gated by the
+        // Verus-proved `deal_equal_stacks_is_chosen`
+        // (#79): chosen exactly when the seat count
+        // is valid, and never otherwise, so building
+        // one starting stack per seat keys on the
+        // proved predicate rather than the bare
+        // seat-count-valid half, whose exact value
+        // it is. The wrong-seat-count refusal branch
+        // above returns for an invalid seat count,
+        // so that half is necessarily true here and
+        // the building decision is unchanged. The
+        // gate's not-chosen arm is unreachable here
+        // and builds the stacks defensively.
+        let stacks = if dekki_ledger::deal_equal_stacks_is_chosen(seat_count_valid) {
+            vec![config.starting_stack; usize::from(seats)]
+        } else {
+            // Unreachable: the wrong-seat-count
+            // refusal branch above returns for an
+            // invalid seat count.
+            debug_assert!(
+                false,
+                "equal-stacks gate fell through: \
+                 seat_count_valid={seat_count_valid}"
+            );
+            vec![config.starting_stack; usize::from(seats)]
+        };
         // The drawn offset becomes a seat number through
         // the Verus-proved `seat_number_from_index`
         // (#79): seats are one-based, so offset zero is

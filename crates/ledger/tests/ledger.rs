@@ -57,24 +57,24 @@ use dekki_ledger::{
     current_pots_decomposed_return_is_chosen, current_pots_decomposition_is_chosen,
     current_pots_empty_fallback_is_chosen, current_pots_winners_clear_is_chosen,
     current_pots_winners_clearing_is_chosen, current_pots_winners_clearing_iteration_is_chosen,
-    dead_button_refusal_is_chosen, deal_invalid_starting_stack_refusal_is_chosen,
-    deal_is_admissible, deal_wrong_seat_count_refusal_absent_is_chosen,
-    deal_wrong_seat_count_refusal_is_chosen, decompose_entry_bad_seat_refusal_is_chosen,
-    decompose_entry_duplicate_refusal_is_chosen, decompose_entry_is_admissible,
-    decompose_entry_refusal_absent_is_chosen, decompose_entry_refusal_is_chosen,
-    default_card_is_visible, drawn_offset_or_first, eligible_contender_scan_absent_is_chosen,
-    eligible_for_layer, eligible_seat_absent_is_chosen, eligible_seats_are_valid,
-    empty_credit_absent_is_chosen, empty_credit_is_chosen, empty_decompose_absent_is_chosen,
-    empty_decompose_is_chosen, empty_showdown_absent_is_chosen, empty_showdown_is_chosen,
-    excess_contribution_update_is_chosen, excess_contributor_scan_is_chosen,
-    excess_destructuring_is_chosen, excess_entry_assignment_is_chosen,
-    excess_entry_binding_is_chosen, excess_entry_lookup_scan_is_chosen,
-    excess_return_absent_is_chosen, excess_return_computation_is_chosen,
-    excess_return_is_admissible, excess_return_is_chosen, excess_virtual_return_absent_is_chosen,
-    excess_virtual_return_is_chosen, extend_layer_amount, final_run_flush_absent_is_chosen,
-    final_run_flush_is_chosen, first_shower_search_is_chosen, fold_is_offered,
-    fold_offer_absent_is_chosen, fold_refusal_absent_is_chosen, fold_refusal_is_chosen,
-    fold_win_absent_is_chosen, fold_win_contribution_clear_is_chosen,
+    dead_button_refusal_is_chosen, deal_equal_stacks_is_chosen,
+    deal_invalid_starting_stack_refusal_is_chosen, deal_is_admissible,
+    deal_wrong_seat_count_refusal_absent_is_chosen, deal_wrong_seat_count_refusal_is_chosen,
+    decompose_entry_bad_seat_refusal_is_chosen, decompose_entry_duplicate_refusal_is_chosen,
+    decompose_entry_is_admissible, decompose_entry_refusal_absent_is_chosen,
+    decompose_entry_refusal_is_chosen, default_card_is_visible, drawn_offset_or_first,
+    eligible_contender_scan_absent_is_chosen, eligible_for_layer, eligible_seat_absent_is_chosen,
+    eligible_seats_are_valid, empty_credit_absent_is_chosen, empty_credit_is_chosen,
+    empty_decompose_absent_is_chosen, empty_decompose_is_chosen, empty_showdown_absent_is_chosen,
+    empty_showdown_is_chosen, excess_contribution_update_is_chosen,
+    excess_contributor_scan_is_chosen, excess_destructuring_is_chosen,
+    excess_entry_assignment_is_chosen, excess_entry_binding_is_chosen,
+    excess_entry_lookup_scan_is_chosen, excess_return_absent_is_chosen,
+    excess_return_computation_is_chosen, excess_return_is_admissible, excess_return_is_chosen,
+    excess_virtual_return_absent_is_chosen, excess_virtual_return_is_chosen, extend_layer_amount,
+    final_run_flush_absent_is_chosen, final_run_flush_is_chosen, first_shower_search_is_chosen,
+    fold_is_offered, fold_offer_absent_is_chosen, fold_refusal_absent_is_chosen,
+    fold_refusal_is_chosen, fold_win_absent_is_chosen, fold_win_contribution_clear_is_chosen,
     fold_win_current_bet_clear_is_chosen, fold_win_event_record_is_chosen, fold_win_is_chosen,
     fold_win_outcome_record_is_chosen, fold_win_phase_complete_is_chosen,
     fold_win_pot_after_contribution, fold_win_street_bet_clear_is_chosen,
@@ -8777,4 +8777,21 @@ fn composition_standard_deck_is_chosen_exactly_when_deck_count_is_52() {
     assert!(!composition_standard_deck_is_chosen(51));
     assert!(!composition_standard_deck_is_chosen(53));
     assert!(!composition_standard_deck_is_chosen(0));
+}
+
+#[test]
+fn deal_equal_stacks_is_chosen_exactly_when_seat_count_valid() {
+    // The Verus contract (#79) pins the deal
+    // equal-stacks step being chosen to exactly
+    // a valid seat count. These cases pin the
+    // same answer at the API the Hold'em module
+    // calls for its equal-stacks gating in
+    // `GameModule::deal`, where the
+    // wrong-seat-count refusal branch returns
+    // for an invalid seat count: a valid seat
+    // count always builds one starting stack
+    // per seat, and an invalid seat count
+    // never does.
+    assert!(deal_equal_stacks_is_chosen(true));
+    assert!(!deal_equal_stacks_is_chosen(false));
 }
