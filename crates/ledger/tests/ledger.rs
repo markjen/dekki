@@ -23,10 +23,10 @@ use dekki_ledger::{
     all_in_runout_is_chosen, all_in_wager_is_chosen, apply_action_dispatch_is_chosen,
     apply_close_streets_call_is_chosen, apply_events_vector_creation_is_chosen,
     apply_next_cards_clone_is_chosen, apply_next_state_clone_is_chosen,
-    apply_seat_index_lookup_is_chosen, apply_street_ready_computation_is_chosen,
-    apply_trailing_unreachable_else_is_chosen, apply_turn_advance_assignment_is_chosen,
-    apply_wager_current_bet_update_is_chosen, apply_wager_last_acted_bet_update_is_chosen,
-    apply_wager_last_aggressor_update_is_chosen,
+    apply_ok_transition_construction_is_chosen, apply_seat_index_lookup_is_chosen,
+    apply_street_ready_computation_is_chosen, apply_trailing_unreachable_else_is_chosen,
+    apply_turn_advance_assignment_is_chosen, apply_wager_current_bet_update_is_chosen,
+    apply_wager_last_acted_bet_update_is_chosen, apply_wager_last_aggressor_update_is_chosen,
     apply_wager_last_full_raise_resize_absent_is_chosen,
     apply_wager_last_full_raise_resize_is_chosen, apply_wager_street_bet_update_is_chosen,
     automatic_action_is_available, automatic_action_is_unavailable,
@@ -9182,4 +9182,29 @@ fn apply_trailing_unreachable_else_is_chosen_exactly_when_live_action_admissible
     // way).
     assert!(apply_trailing_unreachable_else_is_chosen(true));
     assert!(!apply_trailing_unreachable_else_is_chosen(false));
+}
+
+#[test]
+fn apply_ok_transition_construction_is_chosen_exactly_when_live_action_admissible() {
+    // The Verus contract (#79) pins the
+    // apply `Ok(Transition { ... })`
+    // construction step being chosen to
+    // exactly an admissible live
+    // action. These cases pin the same
+    // answer at the API the Hold'em
+    // module calls for its
+    // transition-construction gating in
+    // `GameModule::apply`, where the
+    // gated admission chain above the
+    // step determines the admissible
+    // half true: an admissible live
+    // action always constructs and
+    // returns the transition, and an
+    // inadmissible one is never chosen
+    // (the construction site then
+    // returns the same `Transition`
+    // defensively so `apply` returns
+    // the same way either way).
+    assert!(apply_ok_transition_construction_is_chosen(true));
+    assert!(!apply_ok_transition_construction_is_chosen(false));
 }
