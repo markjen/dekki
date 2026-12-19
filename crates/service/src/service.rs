@@ -1840,6 +1840,20 @@ where
                     issued: state.chips.ledger().issued(),
                 })
             },
+            // Computer seats (#1563/#1564): seat numbers held by
+            // computer players, in seat order. They hold no member,
+            // so they are absent from `members`; this list is how a
+            // client marks those seats as computer players.
+            computer_seats: state
+                .seating
+                .as_ref()
+                .map(|seating| {
+                    seating
+                        .computer_seats()
+                        .map(u32::from)
+                        .collect::<Vec<u32>>()
+                })
+                .unwrap_or_default(),
         })
     }
 }
@@ -2605,6 +2619,67 @@ mod tests {
             )
             .expect("owner turns the timer off");
         assert_eq!(off.session.expect("fresh view").turn_timer_seconds, None);
+    }
+
+    #[test]
+    fn session_view_lists_computer_seats() {
+        // #1563: computer seats hold no member, so they never appear
+        // in `members`; the view lists their seat numbers so clients
+        // can mark them. No command adds a computer seat yet, so the
+        // test fills them on the seat map directly, as the machine
+        // tests do.
+        use dekki_table::command::Machine as _;
+        let service = Service::new(MemoryStore::default(), dekki_auth::TestVerifier);
+        let owner = principal("owner");
+        let machine = TableMachine::default();
+        let state = SessionState::create(
+            "Friday game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        let ctx = Context {
+            now_ms: 1_000,
+            seed: [7; 32],
+        };
+        let mut state = machine
+            .apply(
+                &state,
+                &owner,
+                &TableCommand::SelectGame {
+                    rules: dekki_proto::v1::GameRules {
+                        game: dekki_proto::v1::Game::Hearts as i32,
+                        rules_version: "1".to_owned(),
+                        settings: None,
+                    },
+                },
+                &ctx,
+            )
+            .expect("selecting Hearts succeeds")
+            .state;
+        let table = TableId("table-1".to_owned());
+        let view = service
+            .view(&table, &Head::new(state.clone(), 0), &owner)
+            .expect("owner view");
+        assert_eq!(view.computer_seats, Vec::<u32>::new());
+        let lifecycle = state.lifecycle().clone();
+        let seating = state
+            .seating
+            .as_mut()
+            .expect("selecting a game seats the owner");
+        for seat in [2, 4] {
+            seating
+                .add_computer(&lifecycle, crate::machine::OWNER_ID, seat)
+                .expect("the host adds a computer");
+        }
+        let view = service
+            .view(&table, &Head::new(state, 0), &owner)
+            .expect("owner view");
+        assert_eq!(view.computer_seats, vec![2, 4]);
+        // The computer seats are not members and no member claims
+        // their seat numbers.
+        assert_eq!(view.members.len(), 1);
+        assert_eq!(view.members[0].seat_number, Some(1));
     }
 
     #[test]

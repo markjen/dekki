@@ -2244,6 +2244,13 @@ pub struct SessionView {
     /// case the client skips the limit checks and relies on the refusal.
     #[prost(message, optional, tag="20")]
     pub chip_limits: ::core::option::Option<ChipLimits>,
+    /// The seat numbers (1-based, in seat order) held by computer
+    /// players (#1563, #1564, spec/ComputerSeats.tla). A computer seat
+    /// holds no member, so it never appears in `members`; clients mark
+    /// these seats as computer players. Empty when every seat is a
+    /// member or open, and absent from a server that predates the field.
+    #[prost(uint32, repeated, tag="21")]
+    pub computer_seats: ::prost::alloc::vec::Vec<u32>,
 }
 impl ::prost::Name for SessionView {
 const NAME: &'static str = "SessionView";

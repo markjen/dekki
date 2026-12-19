@@ -502,6 +502,7 @@ const SessionView$json = {
       '6': '.dekki.card.v1.ChipLimits',
       '10': 'chipLimits'
     },
+    {'1': 'computer_seats', '3': 21, '4': 3, '5': 13, '10': 'computerSeats'},
   ],
   '8': [
     {'1': '_join_code'},
@@ -529,9 +530,9 @@ final $typed_data.Uint8List sessionViewDescriptor = $convert.base64Decode(
     '9pZBgRIAEoCUgCUg5sZWFkZXJNZW1iZXJJZIgBARJGChBzYXZlZF9ydW5fc2NvcmVzGBIgAygL'
     'MhwuZGVra2kuY2FyZC52MS5TYXZlZFJ1blNjb3JlUg5zYXZlZFJ1blNjb3JlcxIxChJ0dXJuX3'
     'RpbWVyX3NlY29uZHMYEyABKA1IA1IQdHVyblRpbWVyU2Vjb25kc4gBARI6CgtjaGlwX2xpbWl0'
-    'cxgUIAEoCzIZLmRla2tpLmNhcmQudjEuQ2hpcExpbWl0c1IKY2hpcExpbWl0c0IMCgpfam9pbl'
-    '9jb2RlQg4KDF9nYW1lX3J1bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZEIVChNfdHVybl90aW1l'
-    'cl9zZWNvbmRz');
+    'cxgUIAEoCzIZLmRla2tpLmNhcmQudjEuQ2hpcExpbWl0c1IKY2hpcExpbWl0cxIlCg5jb21wdX'
+    'Rlcl9zZWF0cxgVIAMoDVINY29tcHV0ZXJTZWF0c0IMCgpfam9pbl9jb2RlQg4KDF9nYW1lX3J1'
+    'bl9pZEITChFfbGVhZGVyX21lbWJlcl9pZEIVChNfdHVybl90aW1lcl9zZWNvbmRz');
 
 @$core.Deprecated('Use chipLimitsDescriptor instead')
 const ChipLimits$json = {
