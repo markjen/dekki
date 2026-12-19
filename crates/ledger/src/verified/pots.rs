@@ -17564,3 +17564,54 @@ verus! {
         seat_count_valid
     }
 }
+
+/// Whether the deal-with-button handoff step
+/// is chosen in the Hold'em module's
+/// `GameModule::deal`: exactly when the seat
+/// count is valid (`seat_count_valid`), so
+/// this step hands the drawn button, the
+/// equal stacks, and the entropy to
+/// `deal_with_button` and returns its
+/// result. The wrong-seat-count refusal
+/// branch above it in `deal` returns for an
+/// invalid seat count, so that half is
+/// necessarily true when this step runs and
+/// the handoff step is always chosen. An
+/// invalid seat count never hands off to
+/// `deal_with_button`. The Hold'em module
+/// calls this for its production handoff
+/// gating decision, so handing off keys on
+/// the proved predicate directly rather
+/// than the bare seat-count-valid half. It
+/// follows [`deal_button_draw_is_chosen`],
+/// the button-draw gate immediately above
+/// this step in `deal`; within `deal` the
+/// config validation, the wrong-seat-count
+/// refusal and its absent branch, the
+/// equal-stacks step, and the button-draw
+/// step above this step are already gated,
+/// so this final handoff is the first
+/// ungated step.
+#[cfg(not(dekki_verus))]
+pub const fn deal_with_button_handoff_is_chosen(seat_count_valid: bool) -> bool {
+    seat_count_valid
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the deal-with-button
+// handoff step being chosen to exactly a valid seat
+// count (which the wrong-seat-count refusal branch
+// above it in the Hold'em module's `deal` has
+// established by returning for an invalid seat
+// count) — chosen when the seat count is valid, and
+// never otherwise.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn deal_with_button_handoff_is_chosen(seat_count_valid: bool)
+        -> (result: bool)
+        ensures
+            result == seat_count_valid,
+    {
+        seat_count_valid
+    }
+}
