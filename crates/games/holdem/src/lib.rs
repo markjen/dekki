@@ -6408,10 +6408,42 @@ impl GameModule for Holdem {
                 // value defensively.
                 compute_default_visibility()
             };
-        dekki_ledger::card_is_visible_by_reveal_or_default(
-            showdown_reveal_authorized,
-            default_visibility,
-        )
+        // The reveal-or-default join
+        // step is gated by the
+        // Verus-proved
+        // `card_visible_reveal_or_default_join_is_chosen`
+        // (#79): chosen exactly when
+        // the showdown-hand match
+        // holds, and never otherwise,
+        // so joining the
+        // showdown-reveal authorization
+        // with the default-visibility
+        // value through
+        // `card_is_visible_by_reveal_or_default`
+        // keys on the proved
+        // predicate rather than the
+        // bare match half, whose
+        // exact value it is. The
+        // not-chosen arm still
+        // computes the same join
+        // defensively (through the
+        // shared closure), so
+        // `card_visible` answers the
+        // same way either way.
+        let compute_reveal_or_default = || {
+            dekki_ledger::card_is_visible_by_reveal_or_default(
+                showdown_reveal_authorized,
+                default_visibility,
+            )
+        };
+        if dekki_ledger::card_visible_reveal_or_default_join_is_chosen(showdown_hand_match) {
+            compute_reveal_or_default()
+        } else {
+            // Not chosen: no showdown
+            // hand; compute the same
+            // join defensively.
+            compute_reveal_or_default()
+        }
     }
 }
 
