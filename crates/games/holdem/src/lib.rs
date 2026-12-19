@@ -6356,9 +6356,30 @@ impl GameModule for Holdem {
         // stock, burn, kitty, discard, and no zone
         // hidden). Neither half can make the other zone
         // kind visible.
-        let zone = cards.zone_of(card);
-        dekki_ledger::card_is_visible_by_reveal_or_default(
-            showdown_reveal_authorized,
+        // The default-visibility check
+        // step is gated by the
+        // Verus-proved
+        // `card_visible_default_visibility_check_is_chosen`
+        // (#79): chosen exactly when
+        // the showdown-hand match
+        // holds, and never otherwise,
+        // so computing the
+        // default-visibility value
+        // (the zone read joined
+        // through
+        // `default_card_is_visible`)
+        // keys on the proved
+        // predicate rather than the
+        // bare match half, whose
+        // exact value it is. The
+        // not-chosen arm still
+        // computes the same value
+        // defensively (through the
+        // shared closure), so
+        // `card_visible` answers the
+        // same way either way.
+        let compute_default_visibility = || {
+            let zone = cards.zone_of(card);
             dekki_ledger::default_card_is_visible(
                 matches!(zone, Some(Zone::Hand(_))),
                 match zone {
@@ -6376,7 +6397,20 @@ impl GameModule for Holdem {
                     zone == Some(Zone::Trick),
                     zone == Some(Zone::Public),
                 ),
-            ),
+            )
+        };
+        let default_visibility =
+            if dekki_ledger::card_visible_default_visibility_check_is_chosen(showdown_hand_match) {
+                compute_default_visibility()
+            } else {
+                // Not chosen: no showdown
+                // hand; compute the same
+                // value defensively.
+                compute_default_visibility()
+            };
+        dekki_ledger::card_is_visible_by_reveal_or_default(
+            showdown_reveal_authorized,
+            default_visibility,
         )
     }
 }
