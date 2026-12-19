@@ -18,6 +18,8 @@
 //! - [`engine`](crate::engine): the [`GameModule`](dekki_rules_core::GameModule) implementation.
 //! - [`view`](crate::view): the per-viewer projection (the Hearts half of #55).
 //! - [`matchplay`](crate::matchplay): match orchestration across hands.
+//! - [`ai`](crate::ai): the computer player — a pure strategy over one
+//!   seat's view (#1563, first slice; not yet wired into seats).
 //!
 //! # Example
 //!
@@ -31,6 +33,7 @@
 //! assert!(!Hearts.is_complete(&dealt.transition.state));
 //! ```
 
+mod ai;
 mod engine;
 mod legality;
 mod matchplay;
@@ -39,6 +42,7 @@ mod scoring;
 mod state;
 mod view;
 
+pub use ai::{SeatView, choose_action};
 pub use engine::Hearts;
 pub use legality::{card_legality, is_legal_play, legal_plays, play_reason};
 pub use matchplay::HeartsMatch;
