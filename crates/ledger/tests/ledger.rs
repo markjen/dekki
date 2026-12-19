@@ -92,7 +92,7 @@ use dekki_ledger::{
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
     layer_amount, layer_is_refunded, layer_refund_absent_is_chosen,
     legal_actions_list_creation_is_chosen, legal_actions_options_lookup_is_chosen,
-    legal_options_are_admissible, legal_options_are_blocked,
+    legal_actions_return_is_chosen, legal_options_are_admissible, legal_options_are_blocked,
     listed_eligible_seat_return_absent_is_chosen, listed_eligible_seat_return_is_chosen,
     live_action_is_admissible, live_action_live_turn_scan_is_chosen,
     live_action_refusal_absent_is_chosen, live_action_refusal_is_chosen,
@@ -8932,4 +8932,24 @@ fn legal_actions_list_creation_is_chosen_exactly_when_seated() {
     // yield the same empty action list).
     assert!(legal_actions_list_creation_is_chosen(true));
     assert!(!legal_actions_list_creation_is_chosen(false));
+}
+
+#[test]
+fn legal_actions_return_is_chosen_exactly_when_seated() {
+    // The Verus contract (#79) pins the
+    // legal-actions return step being
+    // chosen to exactly a seated seat.
+    // These cases pin the same answer at
+    // the API the Hold'em module calls for
+    // its return gating in
+    // `GameModule::legal_actions`, where
+    // no refusal branch sits above the
+    // step: a seated seat always returns
+    // the filled actions list, and an
+    // unseated seat is never chosen (the
+    // call site then returns it
+    // defensively so the empty options
+    // yield the same empty action list).
+    assert!(legal_actions_return_is_chosen(true));
+    assert!(!legal_actions_return_is_chosen(false));
 }
