@@ -25,11 +25,12 @@
 //! - **Follow:** play only when it makes the hand cheaper, and hold 2s
 //!   back early.
 //! - **Endgame:** always go out when possible. When an opponent is about
-//!   to go out, play the strongest legal beat, and avoid leading a single
-//!   they could follow.
+//!   to go out, play the strongest legal beat, and avoid leading a
+//!   combination of the size they could follow to go out (a single into
+//!   a one-card seat, a pair into a two-card seat).
 //!
-//! Seat integration (host controls, service-driven pacing, UI) is a later
-//! slice of #1564.
+//! Seat integration (host controls, service-driven pacing, UI) lives in
+//! the service and app; this module is only the strategy.
 
 use dekki_rules_core::{Card, HandCards, Seat, Zone};
 
@@ -118,11 +119,10 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
         return Some(Action::Play((*out).clone()));
     }
 
-    let threatened = view
-        .closest_opponent()
-        .is_some_and(|left| left <= THREAT_AT);
+    let closest = view.closest_opponent();
+    let threatened = closest.is_some_and(|left| left <= THREAT_AT);
     let chosen = if view.is_lead() {
-        best_lead(view, &plays, threatened)
+        best_lead(view, &plays, closest)
     } else {
         best_follow(view, &plays, threatened)
     };
@@ -141,22 +141,44 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
 fn best_lead<'a>(
     view: &SeatView,
     plays: &[&'a Vec<Card>],
-    threatened: bool,
+    closest: Option<u8>,
 ) -> Option<&'a Vec<Card>> {
     let highest = view.hand.iter().copied().max_by_key(|card| card_key(*card));
+    let highest_pair = plays
+        .iter()
+        .copied()
+        .filter(|cards| cards.len() == 2)
+        .max_by_key(|cards| strength(cards));
     plays.iter().copied().min_by_key(|cards| {
-        // Heuristic: a low single led into a seat about to go out
-        // is an easy way to let them out, so prefer other leads.
-        // This seat's highest single is still allowed; it can lose
-        // to a higher card the opponent holds, but it is the best
-        // single this hand can offer.
-        let risky_single = threatened && cards.len() == 1 && Some(cards[0]) != highest;
         (
-            risky_single,
+            lead_risk(cards, closest, highest, highest_pair),
             hand_cost(&remaining(&view.hand, cards)),
             strength(cards),
         )
     })
+}
+
+/// How easily a lead lets the closest opponent go out: 0 for a lead
+/// they cannot follow to finish, 1 for this hand's strongest lead of
+/// the size they could follow to finish, 2 for any weaker lead of
+/// that size. A one-card seat can only go out on a single and a
+/// two-card seat only on a pair, so other sizes are safe; a 2 single
+/// and a pair of 2s cannot be beaten at all.
+fn lead_risk(
+    cards: &[Card],
+    closest: Option<u8>,
+    highest: Option<Card>,
+    highest_pair: Option<&Vec<Card>>,
+) -> u8 {
+    match (closest, cards.len()) {
+        (Some(1), 1) if rank_value(cards[0].rank()) == TWO => 0,
+        (Some(1), 1) if Some(cards[0]) == highest => 1,
+        (Some(1), 1) => 2,
+        (Some(2), 2) if cards.iter().all(|card| rank_value(card.rank()) == TWO) => 0,
+        (Some(2), 2) if highest_pair.is_some_and(|pair| pair.as_slice() == cards) => 1,
+        (Some(2), 2) => 2,
+        _ => 0,
+    }
 }
 
 /// The follow worth making, or `None` to pass.
@@ -527,6 +549,44 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(vec![card(Rank::Four, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
+    fn does_not_lead_a_pair_into_a_seat_with_two_cards() {
+        // A two-card seat can go out only by beating a pair, so the
+        // pair lead that is cheapest on hand cost is passed over for
+        // a single the seat cannot finish on.
+        let hand = vec![
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Diamonds),
+        ];
+        let v = view(hand.clone(), Vec::new(), [4, 2, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        legal.push(Action::Play(vec![hand[0], hand[1]]));
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Queen, Suit::Hearts)]))
+        );
+
+        // With only pairs to lead, the highest pair is the hardest
+        // for the two-card seat to beat to go out.
+        let hand = vec![
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let v = view(hand.clone(), Vec::new(), [4, 2, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![hand[0], hand[1]]),
+            Action::Play(vec![hand[2], hand[3]]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![hand[2], hand[3]]))
         );
     }
 
