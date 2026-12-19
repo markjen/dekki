@@ -6279,6 +6279,212 @@ mod tests {
     }
 
     #[test]
+    fn mixed_two_humans_and_two_computers_play_a_full_hearts_hand() {
+        // #1563 acceptance: mixed human/AI tables work too. The solo
+        // Hearts shape (one human, three computers) is pinned above
+        // and the mixed two-and-two shape is pinned for Big Two
+        // below; here two humans share a Hearts table with two
+        // computer seats and play one full hand — the pass and all
+        // thirteen tricks — through exactly the commands the app
+        // sends: Join, SetSeat, AddComputerSeat, BeginHand, Act for
+        // each human, ComputerAct for each computer turn, EndHand
+        // (spec/ComputerSeats.tla AddComputer / Start /
+        // ComputerMove).
+        use dekki_table::seating::computer_seat;
+        let machine = TableMachine::default();
+        let owner = principal("owner");
+        let guest = principal("guest");
+        let system = system_principal();
+        let mut state = SessionState::create(
+            "Mixed game".to_owned(),
+            owner.clone(),
+            "Owner".to_owned(),
+            "table-1".to_owned(),
+        );
+        state = apply(
+            &machine,
+            &state,
+            &guest,
+            &TableCommand::Join {
+                invite_epoch: 1,
+                display_name: "Guest".to_owned(),
+            },
+        )
+        .expect("guest joins")
+        .state;
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SelectGame {
+                rules: hearts_rules(),
+            },
+        )
+        .expect("select succeeds")
+        .state;
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::SetSeat {
+                member: MemberId(2),
+                seat: Some(2),
+            },
+        )
+        .expect("leader seats the guest")
+        .state;
+        for seat in 3..=4 {
+            state = apply(
+                &machine,
+                &state,
+                &owner,
+                &TableCommand::AddComputerSeat { seat },
+            )
+            .expect("the host fills a seat with a computer")
+            .state;
+        }
+        state = apply(
+            &machine,
+            &state,
+            &owner,
+            &TableCommand::BeginHand {
+                hand_id: "hand-1".to_owned(),
+            },
+        )
+        .expect("two humans and two computers start a hand")
+        .state;
+        assert_eq!(state.lifecycle().phase(), Phase::Playing);
+        let flow = state.flow.as_ref().expect("a flow exists");
+        assert_eq!(flow.hand_members.len(), 4, "four seats are dealt in");
+        assert_eq!(
+            flow.hand_members
+                .iter()
+                .filter(|member| computer_seat(**member).is_some())
+                .count(),
+            2,
+            "two of the dealt seats are computers"
+        );
+        assert_eq!(hand_view(&state, OWNER_ID).own_cards.len(), 13);
+        assert_eq!(hand_view(&state, MemberId(2)).own_cards.len(), 13);
+
+        let mut computer_moves = 0;
+        let mut computer_plays = 0;
+        let mut human_moves = [0usize; 2];
+        for _ in 0..500 {
+            if state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .is_complete()
+            {
+                break;
+            }
+            if let Some(turn) = machine.computer_turn(&state) {
+                assert_eq!(turn.hand_id, "hand-1");
+                assert!((3..=4).contains(&turn.seat.0), "a computer seat moves");
+                assert_eq!(machine.turn_token(&state), Some(turn.token));
+                let applied = apply(
+                    &machine,
+                    &state,
+                    &system,
+                    &TableCommand::ComputerAct {
+                        hand_id: turn.hand_id.clone(),
+                    },
+                )
+                .expect("the service moves for the computer seat");
+                for event in &applied.events {
+                    if let TableEvent::CardsPlayed { member, .. } = event {
+                        assert!(
+                            computer_seat(*member).is_some(),
+                            "computer plays record the reserved id"
+                        );
+                        computer_plays += 1;
+                    }
+                }
+                state = applied.state;
+                computer_moves += 1;
+                assert_eq!(
+                    machine.turn_token(&state),
+                    Some(turn.token + 1),
+                    "one move per turn token"
+                );
+            } else {
+                // A human's turn: no computer turn is offered. The
+                // strategy entry point restricted to the two human
+                // seats picks that seat's legal move (the pass
+                // first, then each trick play), and that human
+                // delivers it through Act.
+                let (seat, action) = state
+                    .flow
+                    .as_ref()
+                    .expect("a flow exists")
+                    .run
+                    .computer_action(&[Seat(1), Seat(2)])
+                    .expect("a human has a move");
+                let (who, index) = match seat {
+                    Seat(1) => (&owner, 0),
+                    Seat(2) => (&guest, 1),
+                    other => panic!("human turn names a human seat, got {other:?}"),
+                };
+                state = apply(
+                    &machine,
+                    &state,
+                    who,
+                    &TableCommand::Act {
+                        hand_id: "hand-1".to_owned(),
+                        action,
+                    },
+                )
+                .expect("the acting human moves")
+                .state;
+                human_moves[index] += 1;
+            }
+        }
+        assert!(
+            state
+                .flow
+                .as_ref()
+                .expect("a flow exists")
+                .run
+                .is_complete(),
+            "the mixed Hearts hand completes"
+        );
+        // Each seat passes once and plays thirteen cards; only the
+        // plays are public CardsPlayed events.
+        assert_eq!(computer_moves, 28, "two passes and 26 plays");
+        assert_eq!(computer_plays, 26, "computers played every trick");
+        assert_eq!(human_moves, [14, 14], "each human passed and played");
+        assert_eq!(machine.computer_turn(&state), None, "complete hand");
+
+        let ended = apply(&machine, &state, &owner, &TableCommand::EndHand)
+            .expect("the host ends the hand");
+        assert!(
+            ended.events.iter().any(|event| matches!(
+                event,
+                TableEvent::HandEnded {
+                    hand_id,
+                    played: true,
+                    scores,
+                    ..
+                } if hand_id == "hand-1" && scores.len() == 4
+            )),
+            "the mixed Hearts hand records a played result with four scores"
+        );
+        assert_eq!(
+            ended
+                .state
+                .seating
+                .as_ref()
+                .expect("seating")
+                .computer_seats()
+                .collect::<Vec<_>>(),
+            [3, 4],
+            "the computers stay seated between hands"
+        );
+    }
+
+    #[test]
     fn solo_host_plays_two_full_hands_against_three_computers() {
         // #1564 acceptance: a human can start a Big Two table alone,
         // fill the other three seats with computers, and play a
