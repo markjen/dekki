@@ -91,23 +91,24 @@ use dekki_ledger::{
     is_heads_up, is_new_level, is_refund_layer, is_seated, is_tied_best, issued_total_after_stack,
     last_acted_marker_consistent, last_kept_update_absent_is_chosen, last_kept_update_is_chosen,
     layer_amount, layer_is_refunded, layer_refund_absent_is_chosen,
-    legal_actions_options_lookup_is_chosen, legal_options_are_admissible,
-    legal_options_are_blocked, listed_eligible_seat_return_absent_is_chosen,
-    listed_eligible_seat_return_is_chosen, live_action_is_admissible,
-    live_action_live_turn_scan_is_chosen, live_action_refusal_absent_is_chosen,
-    live_action_refusal_is_chosen, live_legal_options_are_admissible,
-    live_legal_options_live_turn_scan_is_chosen, live_legal_options_refusal_absent_is_chosen,
-    live_legal_options_refusal_is_chosen, live_turn_action_is_consistent,
-    live_turn_aggressors_are_consistent, live_turn_bet_is_consistent,
-    live_turn_chips_are_consistent, live_turn_contributions_are_consistent,
-    live_turn_is_admissible, live_turn_is_consistent, live_turn_markers_are_consistent,
-    live_turn_unseated_are_consistent, max_wager_target, may_raise_after, may_raise_is_admissible,
-    may_raise_reopening_scan_is_chosen, min_full_wager_target,
-    move_to_pot_contribution_credit_is_chosen, move_to_pot_stack_debit_is_chosen,
-    move_to_pot_street_bet_credit_is_chosen, move_to_pot_success_return_is_chosen,
-    multiway_blind_seats_is_chosen, multiway_first_actor_is_chosen, next_clockwise_seat,
-    next_last_full_raise, not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen,
-    odd_chip_distance, offered_all_in_total, open_run_flush_absent_is_chosen, open_run_is_flushed,
+    legal_actions_list_creation_is_chosen, legal_actions_options_lookup_is_chosen,
+    legal_options_are_admissible, legal_options_are_blocked,
+    listed_eligible_seat_return_absent_is_chosen, listed_eligible_seat_return_is_chosen,
+    live_action_is_admissible, live_action_live_turn_scan_is_chosen,
+    live_action_refusal_absent_is_chosen, live_action_refusal_is_chosen,
+    live_legal_options_are_admissible, live_legal_options_live_turn_scan_is_chosen,
+    live_legal_options_refusal_absent_is_chosen, live_legal_options_refusal_is_chosen,
+    live_turn_action_is_consistent, live_turn_aggressors_are_consistent,
+    live_turn_bet_is_consistent, live_turn_chips_are_consistent,
+    live_turn_contributions_are_consistent, live_turn_is_admissible, live_turn_is_consistent,
+    live_turn_markers_are_consistent, live_turn_unseated_are_consistent, max_wager_target,
+    may_raise_after, may_raise_is_admissible, may_raise_reopening_scan_is_chosen,
+    min_full_wager_target, move_to_pot_contribution_credit_is_chosen,
+    move_to_pot_stack_debit_is_chosen, move_to_pot_street_bet_credit_is_chosen,
+    move_to_pot_success_return_is_chosen, multiway_blind_seats_is_chosen,
+    multiway_first_actor_is_chosen, next_clockwise_seat, next_last_full_raise,
+    not_seated_refusal_is_chosen, not_your_turn_refusal_is_chosen, odd_chip_distance,
+    offered_all_in_total, open_run_flush_absent_is_chosen, open_run_is_flushed,
     opening_current_bet, pot_holds_chips, ranked_seat_reveal_absent_is_chosen,
     ranked_seat_reveal_is_chosen, refund_credit_absent_is_chosen, refund_credit_is_chosen,
     refund_pot_bad_seat_refusal_is_chosen, refund_pot_is_admissible,
@@ -8911,4 +8912,24 @@ fn legal_actions_options_lookup_is_chosen_exactly_when_seated() {
     // empty-options refusal).
     assert!(legal_actions_options_lookup_is_chosen(true));
     assert!(!legal_actions_options_lookup_is_chosen(false));
+}
+
+#[test]
+fn legal_actions_list_creation_is_chosen_exactly_when_seated() {
+    // The Verus contract (#79) pins the
+    // legal-actions list-creation step
+    // being chosen to exactly a seated
+    // seat. These cases pin the same
+    // answer at the API the Hold'em module
+    // calls for its list-creation gating
+    // in `GameModule::legal_actions`,
+    // where no refusal branch sits above
+    // the step: a seated seat always
+    // creates the actions list, and an
+    // unseated seat is never chosen (the
+    // call site then creates it
+    // defensively so the empty options
+    // yield the same empty action list).
+    assert!(legal_actions_list_creation_is_chosen(true));
+    assert!(!legal_actions_list_creation_is_chosen(false));
 }

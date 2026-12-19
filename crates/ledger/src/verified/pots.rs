@@ -17823,3 +17823,48 @@ verus! {
         seated
     }
 }
+
+/// Whether the actions-list creation step
+/// is chosen in the Hold'em module's
+/// `GameModule::legal_actions`: exactly
+/// when the seat is seated (`seated`), so
+/// this step creates the empty actions
+/// list that the offered check, call,
+/// fold, and wager branches then fill.
+/// It follows
+/// [`legal_actions_options_lookup_is_chosen`],
+/// the options-lookup gate immediately
+/// above it in `legal_actions`. No
+/// refusal branch sits above this step,
+/// so an unseated seat can reach it; the
+/// gate is then not chosen and the call
+/// site creates the list defensively, so
+/// the empty options from `legal_options`
+/// still yield the same empty action
+/// list. The Hold'em module calls this
+/// for its production list-creation
+/// gating decision, so creating the list
+/// keys on the proved predicate directly
+/// rather than the bare seated half.
+#[cfg(not(dekki_verus))]
+pub const fn legal_actions_list_creation_is_chosen(seated: bool) -> bool {
+    seated
+}
+
+// The verified definition: same executable body as above,
+// plus the contract pinning the legal-actions
+// list-creation step being chosen to exactly a seated
+// seat — chosen when the seat is seated, and never
+// otherwise. The call site's not-chosen arm still
+// creates the list defensively so the empty options
+// yield the same empty action list.
+#[cfg(dekki_verus)]
+verus! {
+    pub fn legal_actions_list_creation_is_chosen(seated: bool)
+        -> (result: bool)
+        ensures
+            result == seated,
+    {
+        seated
+    }
+}
