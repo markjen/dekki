@@ -4327,7 +4327,32 @@ impl Holdem {
             );
             state.street_bet = [0; MAX_SEATS];
         }
-        state.current_bet = 0;
+        // The current-bet-clear step is gated by the
+        // Verus-proved
+        // `showdown_current_bet_clear_is_chosen`
+        // (#79): chosen exactly when the board is
+        // complete, and never otherwise, so clearing
+        // `current_bet` after the street bets are
+        // cleared keys on the proved predicate rather
+        // than the bare board-complete half, whose
+        // exact value it is. The board-refusal branch
+        // above returns for an incomplete board, so
+        // that half is necessarily true here and the
+        // clearing decision is unchanged. The gate's
+        // not-chosen arm is unreachable here and
+        // clears defensively.
+        if dekki_ledger::showdown_current_bet_clear_is_chosen(board_complete) {
+            state.current_bet = 0;
+        } else {
+            // Unreachable: the board-refusal branch above
+            // returns for an incomplete board.
+            debug_assert!(
+                false,
+                "current-bet-clear gate fell through: \
+                 board_complete={board_complete}"
+            );
+            state.current_bet = 0;
+        }
         state.turn = None;
         state.phase = Phase::Complete;
         state.outcome = Some(Outcome::Showdown(Showdown {
