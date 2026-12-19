@@ -74,7 +74,7 @@ use axum::{
     routing::post,
 };
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64_STANDARD};
-use dekki_auth::{AuthError, CLOCK_SKEW_S, KeyCache, Principal, PrincipalKind, Verifier};
+use dekki_auth::{AuthError, CLOCK_SKEW_S, KeyCache, Principal, Verifier};
 use dekki_store::{MAX_CONFLICT_RETRIES, Store, StoreError, TableId};
 use dekki_table::{
     command::{
@@ -885,19 +885,10 @@ fn map_jwt_error(error: &jsonwebtoken::errors::Error) -> AuthError {
 
 // ------------------------------------------------------------- delivery
 
-/// The stable principal system timeout commands commit under. It is
-/// never a credential: no token verifies to it, it only keys the
-/// receipt so a duplicate delivery replays instead of re-applying.
-/// The issuer is distinct from every real issuer, so it cannot
-/// collide with a user principal.
-#[must_use]
-pub fn system_principal() -> Principal {
-    Principal {
-        issuer: "dekki-system".to_owned(),
-        subject: "timer".to_owned(),
-        kind: PrincipalKind::Guest,
-    }
-}
+/// The stable principal system commands commit under, defined with
+/// the machine that authorizes it (`ComputerAct` refuses every other
+/// principal) and re-exported here for the timer delivery path.
+pub use crate::machine::system_principal;
 
 /// The timeout behaviour of the table service's machine, until the
 /// #73 game-flow slice stores deadlines and per-game fallbacks:
