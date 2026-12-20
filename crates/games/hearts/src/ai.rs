@@ -38,7 +38,9 @@
 //!   suit, nobody behind can overtake, so a winning card is played as
 //!   if last to act: the highest winner sheds on a point trick the
 //!   seat is collecting anyway, and the ace or king of spades is safe
-//!   to shed because the queen cannot be behind.
+//!   to shed because the queen cannot be behind. Genuinely last to
+//!   act on a point-free trick, the highest winner sheds too: nobody
+//!   is behind to shed points onto it, unlike the known-void case.
 //! - **Discarding** (void in the led suit) sheds the queen first, then
 //!   the ace and king of spades while the queen is still out, then the
 //!   highest heart.
@@ -535,6 +537,16 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         } else {
             200 - rank_value(card) * 10
         };
+    }
+    if last {
+        // Genuinely last to act on a point-free trick: nobody is
+        // behind to shed points onto the winner, so shed the highest
+        // winner instead of ducking the highest loser and keeping a
+        // king or ace that may have to win a later trick carrying
+        // points. This is stricter than effectively last: a seat
+        // behind known void in the led suit cannot overtake, but it
+        // can still shed the queen or a heart onto a winning card.
+        return 600 + rank_value(card) * 10;
     }
     // Winning a point-free trick: shed the highest card of the suit
     // (the ace of clubs on the first trick, high side cards later),
@@ -1332,6 +1344,65 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Jack, Suit::Spades)))
+        );
+    }
+
+    #[test]
+    fn last_on_a_point_free_trick_sheds_the_highest_winner() {
+        // Last to act under the queen of clubs on a point-free trick:
+        // nobody is behind to shed points onto the winner, so shed
+        // the king instead of ducking with the nine and keeping a
+        // card that may have to win a later trick carrying points.
+        let mut v = view(vec![
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+        ]);
+        let legal = plays(&[card(Rank::King, Suit::Clubs), card(Rank::Nine, Suit::Clubs)]);
+        v.trick = vec![
+            (Seat(2), card(Rank::Queen, Suit::Clubs)),
+            (Seat(3), card(Rank::Four, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Clubs)))
+        );
+        // Control: not last to act, so a seat behind could shed
+        // points onto the king; duck with the nine instead.
+        v.trick = vec![
+            (Seat(3), card(Rank::Queen, Suit::Clubs)),
+            (Seat(4), card(Rank::Four, Suit::Clubs)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+        // Control: the seat behind is known void in clubs, so it
+        // cannot overtake the king — but it can still shed points
+        // onto it, so the duck stays.
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+            (Seat(3), card(Rank::Seven, Suit::Clubs)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+        // Control: last to act, but the trick already carries a
+        // heart shed by a void seat, so winning collects a point;
+        // duck with the nine instead.
+        v.played = Vec::new();
+        v.trick = vec![
+            (Seat(2), card(Rank::Queen, Suit::Clubs)),
+            (Seat(3), card(Rank::King, Suit::Hearts)),
+            (Seat(4), card(Rank::Four, Suit::Clubs)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
         );
     }
 
