@@ -49,7 +49,10 @@
 //!   itself, winning a point trick with its highest card when the
 //!   threat behind could otherwise overtake a duck or a low winner;
 //!   when it has taken every point itself and still holds
-//!   the high cards to keep winning, it plays to take the rest.
+//!   the high cards to keep winning, it plays to take the rest —
+//!   including shedding a low non-point card when void in the led
+//!   suit, rather than feeding the queen to a point-free trick
+//!   winner and ending its own shot.
 
 use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
 
@@ -390,7 +393,23 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         threat.is_some_and(|seat| view.moon_threat_behind_can_overtake(seat, led, winner_card));
 
     if shooting {
-        // Take every trick, and take points when offered.
+        if !following && trick_points == 0 {
+            // Void in the led suit on a point-free trick, this seat
+            // cannot win it, so any point shed lands on the trick
+            // winner and ends the shot. Shed the lowest non-point
+            // card instead, keeping the queen and hearts for tricks
+            // this seat wins; shed the cheapest point only when
+            // nothing else is held.
+            return if points(card) == 0 {
+                -rank_value(card)
+            } else {
+                -100 - points(card) * 40
+            };
+        }
+        // Take every trick, and take points when offered. A discard
+        // onto a trick that already carries points dumps the queen
+        // on its winner: that winner takes a point either way, so
+        // the shot is already dead and she is better gone.
         let mut score = rank_value(card) * 10;
         if following && rank_value(card) > rank_value(winner_card) {
             score += 500;
@@ -1001,6 +1020,54 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Four, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn shooting_discard_does_not_feed_the_queen_to_a_point_free_trick() {
+        // This seat has taken every point so far (10) and is shooting,
+        // but it is void in diamonds and cannot win this point-free
+        // trick. Shedding the queen or a heart would hand the trick
+        // winner a point and end the shot, so the lowest non-point
+        // card goes instead.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Three, Suit::Clubs),
+        ]);
+        v.taken_points = [10, 0, 0, 0];
+        v.trick = vec![(Seat(4), card(Rank::Five, Suit::Diamonds))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Clubs)))
+        );
+        // Holding only points, shed the cheapest one: a heart, not
+        // the queen.
+        v.hand = vec![QUEEN_OF_SPADES, card(Rank::Nine, Suit::Hearts)];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Hearts)))
+        );
+        // Control: the trick already carries a point, so its winner
+        // ends the shot either way and the queen is dumped on them
+        // as before.
+        v.hand = vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Three, Suit::Clubs),
+        ];
+        v.trick = vec![
+            (Seat(4), card(Rank::Five, Suit::Diamonds)),
+            (Seat(3), card(Rank::Queen, Suit::Hearts)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
