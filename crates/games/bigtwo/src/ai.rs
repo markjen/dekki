@@ -29,6 +29,10 @@
 //!   combination of a size any such opponent could follow to go out (a
 //!   single into a one-card seat, a pair into a two-card seat, a triple
 //!   into a three-card seat, a five-card hand into a five-card seat).
+//!   The same sizes threaten on a follow: an opponent holding exactly
+//!   as many cards as the current play could follow it to go out, so a
+//!   triple facing a three-card seat and a five-card hand facing a
+//!   five-card seat also draw the strongest beat, not a cheap follow.
 //!
 //! Seat integration (host controls, service-driven pacing, UI) lives in
 //! the service and app; this module is only the strategy.
@@ -130,7 +134,14 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
     }
 
     let closest = view.closest_opponent();
-    let threatened = closest.is_some_and(|left| left <= THREAT_AT);
+    // A follow is also threatened when an opponent holds exactly as
+    // many cards as the current play: that seat could follow the play
+    // with its whole hand to go out. This extends the one-/two-card
+    // threat to a triple facing a three-card seat and a five-card
+    // hand facing a five-card seat, mirroring `lead_risk`.
+    let follow_threat = !view.is_lead()
+        && u8::try_from(view.current_play.len()).is_ok_and(|size| view.has_opponent_with(size));
+    let threatened = closest.is_some_and(|left| left <= THREAT_AT) || follow_threat;
     let chosen = if view.is_lead() {
         best_lead(view, &plays)
     } else {
@@ -523,6 +534,133 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(vec![card(Rank::Two, Suit::Spades)]))
+        );
+    }
+
+    #[test]
+    fn plays_the_strongest_triple_against_a_three_card_seat() {
+        // A three-card seat is above `THREAT_AT`, but it can follow a
+        // triple with its whole hand to go out, so the cheap triple
+        // of 9s is passed over for the strongest beat, the kings.
+        let hand = vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::King, Suit::Hearts),
+        ];
+        let current = vec![
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Eight, Suit::Hearts),
+        ];
+        let v = view(hand, current, [8, 3, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Nine, Suit::Hearts),
+            ]),
+            Action::Play(vec![
+                card(Rank::King, Suit::Clubs),
+                card(Rank::King, Suit::Diamonds),
+                card(Rank::King, Suit::Hearts),
+            ]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::King, Suit::Clubs),
+                card(Rank::King, Suit::Diamonds),
+                card(Rank::King, Suit::Hearts),
+            ]))
+        );
+    }
+
+    #[test]
+    fn plays_the_strongest_five_card_hand_against_a_five_card_seat() {
+        // A five-card seat can follow a five-card hand with its whole
+        // hand to go out, so the cheap straight is passed over for
+        // the strongest beat, the full house.
+        let straight = vec![
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Seven, Suit::Spades),
+            card(Rank::Eight, Suit::Clubs),
+        ];
+        let full_house = vec![
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::King, Suit::Hearts),
+        ];
+        let mut hand = straight.clone();
+        hand.extend(full_house.iter().copied());
+        hand.push(card(Rank::Nine, Suit::Diamonds));
+        let current = vec![
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let v = view(hand, current, [11, 5, 9, 9]);
+        let legal = vec![
+            Action::Play(straight),
+            Action::Play(full_house.clone()),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(full_house)));
+    }
+
+    #[test]
+    fn follows_a_triple_cheaply_when_no_seat_holds_three_cards() {
+        // Complement of the three-card follow threat: with the
+        // closest seat at four cards, no seat can follow a triple to
+        // go out, so the same hand follows with its cheap triple of
+        // 9s and keeps the kings.
+        let hand = vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::King, Suit::Hearts),
+        ];
+        let current = vec![
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Eight, Suit::Diamonds),
+            card(Rank::Eight, Suit::Hearts),
+        ];
+        let v = view(hand, current, [8, 4, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Nine, Suit::Hearts),
+            ]),
+            Action::Play(vec![
+                card(Rank::King, Suit::Clubs),
+                card(Rank::King, Suit::Diamonds),
+                card(Rank::King, Suit::Hearts),
+            ]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Nine, Suit::Clubs),
+                card(Rank::Nine, Suit::Diamonds),
+                card(Rank::Nine, Suit::Hearts),
+            ]))
         );
     }
 
