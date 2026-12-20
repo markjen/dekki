@@ -21,7 +21,9 @@
 //!   Aces and 2s count as lead-winners that offset a turn.
 //! - **Lead:** choose the play that leaves the cheapest hand. That prefers
 //!   five-card hands that clear several loose cards, and low groups over
-//!   high ones.
+//!   high ones. An unbeatable lead that leaves exactly one combination
+//!   goes first instead: nobody can beat it, so no opponent gets a play
+//!   before the lead returns and the remaining combination goes out.
 //! - **Follow:** play only when it makes the hand cheaper, and hold 2s
 //!   back early — unless the follow cannot be beaten and leaves exactly
 //!   one combination, which then goes out on the lead that follow wins
@@ -162,6 +164,22 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
 
 /// The lead that leaves the cheapest hand, low plays first on ties.
 fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Card>> {
+    // An unbeatable lead that leaves exactly one combination is a
+    // forced finish: nobody can beat it, so the lead comes back with
+    // no opponent having played, and the remaining combination goes
+    // out. Leading that remaining combination first would leave the
+    // unbeatable cards behind, but an opponent could beat it and
+    // another could then go out before the turn returns. A beatable
+    // lead (a pair of 2s without 2♠ can still lose to a pair
+    // containing it) or one leaving loose cards earns no exception.
+    if let Some(setup) = plays
+        .iter()
+        .copied()
+        .filter(|cards| is_unbeatable(cards) && classify(&remaining(&view.hand, cards)).is_some())
+        .min_by_key(|cards| strength(cards))
+    {
+        return Some(setup);
+    }
     let highest = view.hand.iter().copied().max_by_key(|card| card_key(*card));
     let highest_pair = plays
         .iter()
@@ -558,6 +576,83 @@ mod tests {
         let v = view(hand, aces, [7, 9, 9, 9]);
         let legal = vec![Action::Play(pair), Action::Pass];
         assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
+    }
+
+    #[test]
+    fn leads_an_unbeatable_pair_when_it_leaves_one_combination() {
+        // The lead-side mirror of
+        // `spends_an_unbeatable_pair_early_when_it_leaves_one_combination`:
+        // leading the straight would leave the cheaper hand (the pair
+        // of 2s), but an opponent could beat the straight and another
+        // could go out before the turn returns. The pair containing
+        // 2♠ cannot be beaten, so it leads and the straight left
+        // behind goes out on the returning lead.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let straight = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let mut hand = pair.clone();
+        hand.extend(straight.iter().copied());
+        let v = view(hand, Vec::new(), [7, 9, 9, 9]);
+        let legal = vec![Action::Play(straight), Action::Play(pair.clone())];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(pair)));
+    }
+
+    #[test]
+    fn does_not_lead_a_beatable_pair_of_twos_leaving_one_combination() {
+        // The complement: a pair of 2s without 2♠ can still lose to a
+        // pair containing it, so the lead is not guaranteed and the
+        // cheaper remaining hand wins — the straight leads, keeping
+        // the pair behind it.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Hearts),
+        ];
+        let straight = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+        ];
+        let mut hand = pair.clone();
+        hand.extend(straight.iter().copied());
+        let v = view(hand, Vec::new(), [7, 9, 9, 9]);
+        let legal = vec![Action::Play(pair), Action::Play(straight.clone())];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(straight)));
+    }
+
+    #[test]
+    fn does_not_lead_an_unbeatable_pair_leaving_loose_cards() {
+        // The other complement: the pair cannot be beaten, but what
+        // remains is five loose cards, not one combination to go out
+        // with, so the low single leads as usual.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let mut hand = pair.clone();
+        hand.extend([
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Clubs),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Jack, Suit::Diamonds),
+        ]);
+        let v = view(hand.clone(), Vec::new(), [7, 9, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        legal.push(Action::Play(pair));
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Three, Suit::Diamonds)]))
+        );
     }
 
     #[test]
