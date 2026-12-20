@@ -53,7 +53,9 @@
 //!   including shedding a low non-point card when void in the led
 //!   suit, and ducking with a low spade under the ace or king,
 //!   rather than feeding the queen to a point-free trick winner
-//!   and ending its own shot.
+//!   and ending its own shot; likewise it does not lead the queen
+//!   while the ace or king of spades is still unseen in another
+//!   hand, which could overtake her and collect her points.
 
 use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
 
@@ -532,7 +534,21 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
 /// Score a lead. Higher is better.
 fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>) -> i32 {
     if shooting {
-        // Lead high to keep winning; hearts pull points in.
+        // Lead high to keep winning; hearts pull points in. The
+        // queen is the exception while the ace or king of spades is
+        // neither seen nor in this hand: leading her invites that
+        // card to overtake and collect her 13 points, ending the
+        // shot, so lead the ace to flush the king (or another high
+        // card) first. Once both are seen or held she is the top
+        // spade, and leading her to collect her own points is safe.
+        if card == QUEEN_OF_SPADES
+            && [Rank::Ace, Rank::King].iter().any(|rank| {
+                let overtake = Card::new(*rank, Suit::Spades);
+                !view.seen(overtake) && !view.hand.contains(&overtake)
+            })
+        {
+            return -1000;
+        }
         return rank_value(card) * 10 + points(card) * 30;
     }
     let suit_len = i32::try_from(view.suit_cards(card.suit()).len()).unwrap_or(13);
@@ -1125,6 +1141,60 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn shooting_lead_does_not_lead_the_queen_into_an_unseen_ace_or_king() {
+        // This seat has taken every point so far (10) and is
+        // shooting. It holds the ace and queen of spades while the
+        // king is unseen: leading the queen invites the king to
+        // overtake and collect her 13 points, ending the shot, so
+        // the ace leads first to flush the king.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+        ]);
+        v.taken_points = [10, 0, 0, 0];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Spades)))
+        );
+        // Control: the king has been seen, so the queen is the top
+        // spade and leading her to collect her own points stays.
+        v.played = vec![(Seat(2), card(Rank::King, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Control: both the ace and king are held, so nothing can
+        // overtake her either.
+        v.played = Vec::new();
+        v.hand = vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Three, Suit::Clubs),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Without the ace, another high card leads rather than
+        // feeding the queen to an unseen ace or king.
+        v.hand = vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Diamonds)))
         );
     }
 
