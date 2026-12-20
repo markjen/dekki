@@ -21,9 +21,13 @@
 //!   Aces and 2s count as lead-winners that offset a turn.
 //! - **Lead:** choose the play that leaves the cheapest hand. That prefers
 //!   five-card hands that clear several loose cards, and low groups over
-//!   high ones. An unbeatable lead that leaves exactly one combination
-//!   goes first instead: nobody can beat it, so no opponent gets a play
-//!   before the lead returns and the remaining combination goes out.
+//!   high ones. A lead that leaves exactly one combination goes before
+//!   a cheaper-looking lead that leaves loose cards: it is a two-turn
+//!   plan, where rank-group cost alone can prefer breaking two
+//!   five-card hands into pairs. An unbeatable lead that leaves exactly
+//!   one combination goes first instead: nobody can beat it, so no
+//!   opponent gets a play before the lead returns and the remaining
+//!   combination goes out.
 //! - **Follow:** play only when it makes the hand cheaper, and hold 2s
 //!   back early — unless the follow cannot be beaten and leaves exactly
 //!   one combination, which then goes out on the lead that follow wins
@@ -163,6 +167,13 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
 }
 
 /// The lead that leaves the cheapest hand, low plays first on ties.
+/// A lead leaving exactly one combination ranks ahead of hand cost
+/// (but behind `lead_risk`): the hand is then two plays from out,
+/// while a lead leaving loose cards needs at least three, however
+/// cheap its rank groups look. Two flushes of the same ranks are the
+/// case rank-group cost gets wrong — breaking them into pairs leaves
+/// four pairs, cheaper than a flush, but five pair turns instead of
+/// two flush turns.
 fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Card>> {
     // An unbeatable lead that leaves exactly one combination is a
     // forced finish: nobody can beat it, so the lead comes back with
@@ -197,6 +208,7 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
         .filter(|cards| cards.len() == 5)
         .max_by_key(|cards| strength(cards));
     plays.iter().copied().min_by_key(|cards| {
+        let rest = remaining(&view.hand, cards);
         (
             lead_risk(
                 cards,
@@ -206,7 +218,8 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
                 highest_triple,
                 highest_five,
             ),
-            hand_cost(&remaining(&view.hand, cards)),
+            u8::from(!rest.is_empty() && classify(&rest).is_none()),
+            hand_cost(&rest),
             strength(cards),
         )
     })
@@ -1131,6 +1144,117 @@ mod tests {
         let v = view(hand, Vec::new(), [7, 5, 9, 9]);
         let legal = vec![Action::Play(top.clone()), Action::Play(pair)];
         assert_eq!(choose_action(&v, &legal), Some(Action::Play(top)));
+    }
+
+    #[test]
+    fn leads_one_of_two_flushes_rather_than_breaking_them_into_pairs() {
+        // Two flushes of the same ranks: leading a pair leaves four
+        // pairs, cheaper by rank-group cost than the flush a flush
+        // lead leaves, but that is five pair turns against two flush
+        // turns. The lead leaving exactly one combination goes
+        // first, and the lower (diamond) flush leads, keeping the
+        // higher flush behind it.
+        let diamonds = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ];
+        let hearts = vec![
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Jack, Suit::Hearts),
+        ];
+        let mut hand = diamonds.clone();
+        hand.extend(hearts.iter().copied());
+        let v = view(hand.clone(), Vec::new(), [10, 9, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        for (diamond, heart) in diamonds.iter().zip(&hearts) {
+            legal.push(Action::Play(vec![*diamond, *heart]));
+        }
+        legal.push(Action::Play(hearts));
+        legal.push(Action::Play(diamonds.clone()));
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(diamonds)));
+    }
+
+    #[test]
+    fn breaks_two_flushes_into_pairs_when_a_seat_holds_five_cards() {
+        // The complement: the same two flushes facing a five-card
+        // seat. A flush lead could be followed by that seat's whole
+        // hand to go out, so `lead_risk` still ranks ahead of the
+        // one-combination tier and the lowest pair leads instead.
+        let diamonds = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ];
+        let hearts = vec![
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Jack, Suit::Hearts),
+        ];
+        let mut hand = diamonds.clone();
+        hand.extend(hearts.iter().copied());
+        let v = view(hand.clone(), Vec::new(), [10, 5, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        for (diamond, heart) in diamonds.iter().zip(&hearts) {
+            legal.push(Action::Play(vec![*diamond, *heart]));
+        }
+        legal.push(Action::Play(hearts));
+        legal.push(Action::Play(diamonds));
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Hearts),
+            ]))
+        );
+    }
+
+    #[test]
+    fn leads_a_pair_when_no_lead_leaves_one_combination() {
+        // The other complement: one flush and five loose cards
+        // (four diamonds and a club) that are not a combination. No lead leaves exactly one
+        // combination, so the tier is inert and hand cost decides —
+        // the lowest pair, as before.
+        let hearts = vec![
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Jack, Suit::Hearts),
+        ];
+        let diamonds = [
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::King, Suit::Clubs),
+        ];
+        let mut hand = hearts.clone();
+        hand.extend(diamonds.iter().copied());
+        let v = view(hand.clone(), Vec::new(), [10, 9, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        for (diamond, heart) in diamonds.iter().zip(&hearts) {
+            if diamond.rank() == heart.rank() {
+                legal.push(Action::Play(vec![*diamond, *heart]));
+            }
+        }
+        legal.push(Action::Play(hearts));
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Hearts),
+            ]))
+        );
     }
 
     #[test]
