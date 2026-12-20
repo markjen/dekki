@@ -51,8 +51,9 @@
 //!   when it has taken every point itself and still holds
 //!   the high cards to keep winning, it plays to take the rest —
 //!   including shedding a low non-point card when void in the led
-//!   suit, rather than feeding the queen to a point-free trick
-//!   winner and ending its own shot.
+//!   suit, and ducking with a low spade under the ace or king,
+//!   rather than feeding the queen to a point-free trick winner
+//!   and ending its own shot.
 
 use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
 
@@ -405,6 +406,18 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             } else {
                 -100 - points(card) * 40
             };
+        }
+        if following
+            && card == QUEEN_OF_SPADES
+            && trick_points == 0
+            && rank_value(card) < rank_value(winner_card)
+        {
+            // Following spades under the ace or king on a point-free
+            // trick, dropping the queen hands that winner 13 points
+            // and ends the shot, just as shedding her when void
+            // would. Duck with a low spade and keep her for a trick
+            // this seat wins.
+            return -1000;
         }
         // Take every trick, and take points when offered. A discard
         // onto a trick that already carries points dumps the queen
@@ -1065,6 +1078,50 @@ mod tests {
             (Seat(3), card(Rank::Queen, Suit::Hearts)),
         ];
         let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn shooting_follow_does_not_drop_the_queen_on_a_point_free_trick() {
+        // This seat has taken every point so far (10) and is shooting.
+        // The ace of spades is winning a point-free trick: dropping
+        // the queen on it hands that winner 13 points and ends the
+        // shot, so duck with the low spade instead. Same under the
+        // king.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Three, Suit::Clubs),
+        ]);
+        v.taken_points = [10, 0, 0, 0];
+        let legal = plays(&[QUEEN_OF_SPADES, card(Rank::Five, Suit::Spades)]);
+        v.trick = vec![(Seat(4), card(Rank::Ace, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Spades)))
+        );
+        v.trick = vec![(Seat(4), card(Rank::King, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Spades)))
+        );
+        // Control: the queen beats the current winner, so she is
+        // played to win the trick and keep the shot going.
+        v.trick = vec![(Seat(4), card(Rank::Jack, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Control: the trick already carries a point, so its winner
+        // ends the shot either way and the queen is dumped on them.
+        v.trick = vec![
+            (Seat(4), card(Rank::Ace, Suit::Spades)),
+            (Seat(3), card(Rank::Queen, Suit::Hearts)),
+        ];
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
