@@ -29,9 +29,13 @@
 //!   opponent gets a play before the lead returns and the remaining
 //!   combination goes out.
 //! - **Follow:** play only when it makes the hand cheaper, and hold 2s
-//!   back early — unless the follow cannot be beaten and leaves exactly
-//!   one combination, which then goes out on the lead that follow wins
-//!   back.
+//!   back early. A follow that leaves exactly one combination goes
+//!   ahead of hand cost (but keeps the early hold on 2s): rank-group
+//!   cost alone passes on one of two flushes, since the flush left
+//!   behind costs the same as the pairs both flushes form together,
+//!   yet following is a two-turn plan if it wins the lead. A follow
+//!   that cannot be beaten and leaves exactly one combination spends
+//!   2s early too, since it then goes out on the lead it wins back.
 //! - **Endgame:** always go out when possible. When an opponent is about
 //!   to go out, play the strongest legal beat, and avoid leading a
 //!   combination of a size any such opponent could follow to go out (a
@@ -319,6 +323,26 @@ fn best_follow<'a>(
     }
     let now = hand_cost(&view.hand);
     let early = view.hand.len() > SPEND_TWOS_AT;
+    // A beatable follow that leaves exactly one combination ranks
+    // ahead of hand cost, mirroring the lead tier: one of two
+    // flushes leaves a flush costing the same as the pairs both
+    // flushes form together, so the cost filter below would pass,
+    // but following sheds five cards and leaves a single play to go
+    // out with if it wins the lead. The early hold on 2s still
+    // applies — only the unbeatable follow above spends them early,
+    // since a beatable follow does not guarantee the lead returns.
+    if let Some(setup) = plays
+        .iter()
+        .copied()
+        .filter(|cards| !(early && cards.iter().any(|card| rank_value(card.rank()) == TWO)))
+        .filter(|cards| {
+            let rest = remaining(&view.hand, cards);
+            !rest.is_empty() && classify(&rest).is_some()
+        })
+        .min_by_key(|cards| (hand_cost(&remaining(&view.hand, cards)), strength(cards)))
+    {
+        return Some(setup);
+    }
     plays
         .iter()
         .copied()
@@ -1255,6 +1279,103 @@ mod tests {
                 card(Rank::Three, Suit::Hearts),
             ]))
         );
+    }
+
+    #[test]
+    fn follows_one_of_two_flushes_rather_than_passing() {
+        // The follow-side mirror of
+        // `leads_one_of_two_flushes_rather_than_breaking_them_into_pairs`:
+        // following with a flush leaves the other flush, which costs
+        // the same by rank groups as the five pairs both flushes
+        // form together, so the cost filter alone would pass. The
+        // follow leaving exactly one combination goes first, and the
+        // lower (diamond) flush is spent, keeping the higher flush
+        // behind it.
+        let diamonds = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ];
+        let hearts = vec![
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Jack, Suit::Hearts),
+        ];
+        let mut hand = diamonds.clone();
+        hand.extend(hearts.iter().copied());
+        let current = vec![
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Ten, Suit::Clubs),
+        ];
+        let v = view(hand, current, [10, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(hearts),
+            Action::Play(diamonds.clone()),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(diamonds)));
+    }
+
+    #[test]
+    fn holds_an_early_two_flush_even_when_it_leaves_one_combination() {
+        // The complement: the only follow leaves a flush behind, but
+        // it spends a 2 early and can still be beaten, so the lead
+        // is not guaranteed to return and the early hold stands.
+        let diamonds = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ];
+        let hearts = vec![
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Five, Suit::Hearts),
+            card(Rank::Seven, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::Two, Suit::Hearts),
+        ];
+        let mut hand = diamonds;
+        hand.extend(hearts.iter().copied());
+        let current = vec![
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Ten, Suit::Clubs),
+        ];
+        let v = view(hand, current, [10, 9, 9, 9]);
+        let legal = vec![Action::Play(hearts), Action::Pass];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
+    }
+
+    #[test]
+    fn passes_on_an_equal_cost_follow_leaving_loose_cards() {
+        // The other complement: splitting a pair to follow leaves
+        // loose cards at the same hand cost, so neither the
+        // one-combination tier nor the cost filter takes it.
+        let hand = vec![
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::Ten, Suit::Spades),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Eight, Suit::Hearts),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Diamonds),
+        ];
+        let v = view(hand, vec![card(Rank::Nine, Suit::Diamonds)], [7, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Ten, Suit::Clubs)]),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
     }
 
     #[test]
