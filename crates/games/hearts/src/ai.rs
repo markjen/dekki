@@ -52,10 +52,11 @@
 //! - **Leading** plays low from a side suit, flushes the ace and king
 //!   of spades with a low spade when holding a protected queen, and
 //!   avoids leading spades while holding the ace or king with the
-//!   queen still out. It does not lead a guaranteed side-suit master
-//!   — every higher card of its suit seen or held — into a known void
-//!   while points are still outstanding: the void seat would shed the
-//!   queen or a heart onto a trick this seat wins for certain.
+//!   queen still out. It does not lead a guaranteed master — every
+//!   higher card of its suit seen or held — in a side suit or in
+//!   spades into a known void while points are still outstanding:
+//!   the void seat would shed the queen or a heart onto a trick this
+//!   seat wins for certain.
 //! - **The moon:** when one opponent has taken every point so far and
 //!   the total is large enough to matter, the strategy stops feeding
 //!   that seat points — including points shed into a trick that seat,
@@ -686,6 +687,24 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
         return rank_value(card) * 10 + points(card) * 30;
     }
     let suit_len = i32::try_from(view.suit_cards(card.suit()).len()).unwrap_or(13);
+    // A guaranteed master — every higher card of its suit seen or
+    // held — wins its trick for certain, so leading one into a known
+    // void while points are still outstanding (the queen out, or an
+    // unseen heart in another hand) lets the void seat shed those
+    // points onto this seat. The side-suit and spade leads below
+    // both guard against it.
+    let master = Rank::ALL
+        .iter()
+        .filter(|rank| **rank > card.rank())
+        .all(|rank| {
+            let higher = Card::new(*rank, card.suit());
+            view.seen(higher) || view.hand.contains(&higher)
+        });
+    let points_outstanding = view.queen_out()
+        || Rank::ALL.iter().any(|rank| {
+            let heart = Card::new(*rank, Suit::Hearts);
+            !view.seen(heart) && !view.hand.contains(&heart)
+        });
     let mut score = 0;
     match card.suit() {
         Suit::Hearts => {
@@ -722,6 +741,13 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             } else {
                 score += 40 - rank_value(card) * 4;
             }
+            if master && points_outstanding && !view.known_voids(Suit::Spades).is_empty() {
+                // The ace once the queen has fallen, or any spade
+                // master with the higher spades seen: the known-void
+                // seat sheds a heart onto a trick this seat wins for
+                // certain, so lead something else.
+                score -= 400;
+            }
         }
         Suit::Clubs | Suit::Diamonds => {
             // The workhorse lead: low from a side suit, longer suits
@@ -742,18 +768,6 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             {
                 score -= 150;
             }
-            let master = Rank::ALL
-                .iter()
-                .filter(|rank| **rank > card.rank())
-                .all(|rank| {
-                    let higher = Card::new(*rank, card.suit());
-                    view.seen(higher) || view.hand.contains(&higher)
-                });
-            let points_outstanding = view.queen_out()
-                || Rank::ALL.iter().any(|rank| {
-                    let heart = Card::new(*rank, Suit::Hearts);
-                    !view.seen(heart) && !view.hand.contains(&heart)
-                });
             if master && !voids.is_empty() && points_outstanding {
                 score -= 400;
             } else if view.queen_out() && !voids.is_empty() {
@@ -1934,6 +1948,58 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn lead_does_not_lead_a_spade_master_into_a_known_void() {
+        // Seat 2 is known void in spades: it shed a diamond on a
+        // spade lead. The queen has fallen, so the ace of spades is
+        // a guaranteed master; leading it wins the trick for
+        // certain and seat 2 sheds a heart onto it. Lead the low
+        // heart instead while unseen hearts are still outstanding.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Two, Suit::Hearts),
+        ]);
+        v.played = vec![
+            (Seat(3), card(Rank::Three, Suit::Spades)),
+            (Seat(4), card(Rank::Five, Suit::Spades)),
+            (Seat(1), card(Rank::Seven, Suit::Spades)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), QUEEN_OF_SPADES),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Four, Suit::Clubs)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Hearts)))
+        );
+        // Control: no point is outstanding — every other heart has
+        // been seen — so seat 2 can shed only a non-point card and
+        // the ace leads as before.
+        for rank in Rank::ALL {
+            if rank != Rank::Two {
+                v.played.push((Seat(2), card(rank, Suit::Hearts)));
+            }
+        }
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Spades)))
+        );
+        // Control: nobody is known void in spades, so the ace leads
+        // as before even while hearts are outstanding.
+        v.played = vec![
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), QUEEN_OF_SPADES),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Four, Suit::Spades)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Spades)))
         );
     }
 
