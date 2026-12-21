@@ -46,6 +46,12 @@
 //!   one, in hope of handing the points on. Genuinely last to
 //!   act on a point-free trick, the highest winner sheds too: nobody
 //!   is behind to shed points onto it, unlike the known-void case.
+//!   On a point-free trick with a seat still to act known void in
+//!   the led suit and points outstanding, it likewise does not win
+//!   with a guaranteed master when an overtakable winner is held:
+//!   the void seat would shed the queen or a heart onto a trick
+//!   this seat wins for certain, while a seat behind that is not
+//!   known void may overtake the gamble and collect the shed.
 //! - **Discarding** (void in the led suit) sheds the queen first, then
 //!   the ace and king of spades while the queen is still out, then the
 //!   highest heart.
