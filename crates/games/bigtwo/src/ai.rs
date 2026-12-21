@@ -67,6 +67,13 @@
 //!   one turn later again: it is a five-turn plan, where cost alone
 //!   can pass on a flush that leaves a flush and three singles at
 //!   the same cost as the rank groups they form together. A follow
+//!   that leaves exactly five combinations goes ahead of hand
+//!   cost next, behind the four-combination tier and keeping the
+//!   early hold on 2s, on the same reasoning one turn later
+//!   again: it is a six-turn plan, where cost alone can pass on
+//!   a pair from a triple that leaves a flush, two pairs and two
+//!   singles at the same cost as the rank groups they form
+//!   together. A follow
 //!   that cannot be beaten and leaves exactly one combination spends
 //!   2s early too, since it then goes out on the lead it wins back.
 //! - **Endgame:** always go out when possible. When an opponent is about
@@ -378,6 +385,35 @@ fn is_four_combinations(cards: &[Card]) -> bool {
     })
 }
 
+/// Whether `cards` partitions into exactly five combinations. The
+/// first combination must contain `cards[0]`, so each partition is
+/// tried once, and the remainder must partition into four. Only
+/// lengths that are the sum of five combination sizes (1, 2, 3 or
+/// 5) can, which bounds the subset search.
+fn is_five_combinations(cards: &[Card]) -> bool {
+    if !matches!(cards.len(), 5..=13) {
+        return false;
+    }
+    (1u32..(1 << cards.len())).any(|mask| {
+        if mask & 1 == 0 {
+            return false;
+        }
+        let first = mask.count_ones() as usize;
+        if !matches!(first, 1 | 2 | 3 | 5) {
+            return false;
+        }
+        let (mut first_cards, mut rest) = (Vec::new(), Vec::new());
+        for (index, card) in cards.iter().enumerate() {
+            if mask & (1 << index) != 0 {
+                first_cards.push(*card);
+            } else {
+                rest.push(*card);
+            }
+        }
+        classify(&first_cards).is_some() && is_four_combinations(&rest)
+    })
+}
+
 /// How easily a lead lets an opponent about to go out finish: 0 for a
 /// lead no such opponent can follow to finish, 1 for this hand's
 /// strongest lead of a size one of them could follow to finish, 2 for
@@ -551,6 +587,27 @@ fn best_follow<'a>(
         .copied()
         .filter(|cards| !(early && cards.iter().any(|card| rank_value(card.rank()) == TWO)))
         .filter(|cards| is_four_combinations(&remaining(&view.hand, cards)))
+        .min_by_key(|cards| (hand_cost(&remaining(&view.hand, cards)), strength(cards)))
+    {
+        return Some(setup);
+    }
+    // A beatable follow that leaves exactly five combinations
+    // ranks ahead of hand cost next, mirroring the four-combination
+    // tier one turn later again: with a flush, pairs of 6s and 8s,
+    // three queens and a king, following a pair of queens leaves
+    // the flush, both pairs, a queen and the king costing the same
+    // by rank groups as the whole hand, so the cost filter below
+    // would pass on that six-turn plan. The threatened, unbeatable,
+    // one-, two-, three- and four-combination cases above keep
+    // precedence (a remainder that also partitions into fewer
+    // combinations is claimed by those tiers first), and the early
+    // hold on 2s still applies, since a beatable follow does not
+    // guarantee the lead returns.
+    if let Some(setup) = plays
+        .iter()
+        .copied()
+        .filter(|cards| !(early && cards.iter().any(|card| rank_value(card.rank()) == TWO)))
+        .filter(|cards| is_five_combinations(&remaining(&view.hand, cards)))
         .min_by_key(|cards| (hand_cost(&remaining(&view.hand, cards)), strength(cards)))
     {
         return Some(setup);
@@ -2175,6 +2232,142 @@ mod tests {
             Action::Pass,
         ];
         assert_eq!(choose_action(&v, &legal), Some(Action::Play(hearts)));
+    }
+
+    #[test]
+    fn follows_a_pair_leaving_five_combinations_rather_than_passing() {
+        // A diamond flush, pairs of 6s and 8s, three queens and a
+        // king, following a pair of jacks. Following a pair of
+        // queens leaves the flush, both pairs, a queen and the
+        // king — five combinations, not four, since no triple or
+        // second five-card hand groups them further — which costs
+        // the same by rank groups as the whole hand (the queen
+        // group remains), so the cost filter alone would pass.
+        // The follow leaving exactly five combinations goes
+        // first, and the lowest pair of queens is spent.
+        let (diamonds, _) = two_flushes();
+        let mut hand = diamonds;
+        hand.extend([
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+        ]);
+        let current = vec![
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Spades),
+        ];
+        let v = view(hand, current, [13, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Queen, Suit::Clubs),
+                card(Rank::Queen, Suit::Hearts),
+            ]),
+            Action::Play(vec![
+                card(Rank::Queen, Suit::Diamonds),
+                card(Rank::Queen, Suit::Hearts),
+            ]),
+            Action::Play(vec![
+                card(Rank::Queen, Suit::Diamonds),
+                card(Rank::Queen, Suit::Clubs),
+            ]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Queen, Suit::Diamonds),
+                card(Rank::Queen, Suit::Clubs),
+            ]))
+        );
+    }
+
+    #[test]
+    fn holds_an_early_pair_of_twos_even_when_it_leaves_five_combinations() {
+        // The complement: the only follow leaves a flush, two
+        // pairs, a 2 and a king behind, but it spends 2s early and
+        // can still be beaten (no 2 of spades), so the lead is not
+        // guaranteed to return and the early hold stands over the
+        // five-combination tier.
+        let (diamonds, _) = two_flushes();
+        let mut hand = diamonds;
+        hand.extend([
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Two, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+        ]);
+        let current = vec![
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Spades),
+        ];
+        let v = view(hand, current, [13, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Two, Suit::Diamonds),
+                card(Rank::Two, Suit::Clubs),
+            ]),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
+    }
+
+    #[test]
+    fn plays_the_strongest_pair_against_a_two_card_seat_leaving_five_combinations() {
+        // The other complement: a diamond flush, pairs of 6s and
+        // 8s, three queens and a king, following a pair of jacks,
+        // would follow the lowest pair of queens to leave five
+        // combinations — but a seat holds two cards and could
+        // follow a pair to go out, so the threatened strongest
+        // beat still ranks ahead of the five-combination tier and
+        // the highest pair of queens is spent instead.
+        let (diamonds, _) = two_flushes();
+        let mut hand = diamonds;
+        hand.extend([
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Clubs),
+        ]);
+        let current = vec![
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Spades),
+        ];
+        let v = view(hand, current, [13, 2, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Queen, Suit::Diamonds),
+                card(Rank::Queen, Suit::Clubs),
+            ]),
+            Action::Play(vec![
+                card(Rank::Queen, Suit::Diamonds),
+                card(Rank::Queen, Suit::Hearts),
+            ]),
+            Action::Play(vec![
+                card(Rank::Queen, Suit::Clubs),
+                card(Rank::Queen, Suit::Hearts),
+            ]),
+            Action::Pass,
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Queen, Suit::Clubs),
+                card(Rank::Queen, Suit::Hearts),
+            ]))
+        );
     }
 
     #[test]
