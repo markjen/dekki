@@ -75,7 +75,11 @@
 //!   on the highest winner when no winner is guaranteed; likewise
 //!   it does not lead a point card — the queen of spades or a
 //!   heart — while a higher card of its suit is still unseen in
-//!   another hand, which could overtake it and collect its points.
+//!   another hand, which could overtake it and collect its points,
+//!   and it leads a guaranteed master — every higher card of its
+//!   suit seen or held — before a non-point card a higher unseen
+//!   card could overtake, keeping the lead instead of handing it
+//!   to that card along with any points shed onto the trick.
 
 use dekki_rules_core::{Card, GameModule, HandCards, Rank, Seat, Suit, Zone};
 
@@ -649,27 +653,32 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
 /// Score a lead. Higher is better.
 fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>) -> i32 {
     if shooting {
-        // Lead high to keep winning; hearts pull points in. A point
-        // card is the exception while a higher card of its suit is
-        // neither seen nor in this hand: leading the queen of spades
-        // into an unseen ace or king, or a heart into an unseen
-        // higher heart, invites that card to overtake and collect
-        // the point, ending the shot, so lead another high card
-        // first. Once every higher card is seen or held the point
-        // card is the top of its suit, and leading it to collect
-        // its own points is safe. When every lead is such a gamble,
-        // the cheapest point at the highest rank goes: a heart
-        // before the queen's 13.
-        if points(card) > 0
-            && Rank::ALL
-                .iter()
-                .filter(|rank| **rank > card.rank())
-                .any(|rank| {
-                    let overtake = Card::new(*rank, card.suit());
-                    !view.seen(overtake) && !view.hand.contains(&overtake)
-                })
-        {
-            return -1000 - points(card) * 40 + rank_value(card);
+        // Lead high to keep winning; hearts pull points in. A card
+        // a higher unseen card could overtake is the exception:
+        // leading the queen of spades into an unseen ace or king,
+        // or a heart into an unseen higher heart, invites that card
+        // to overtake and collect the point, ending the shot, and
+        // leading a non-point king into an unseen ace hands that
+        // ace the lead along with any points a void seat sheds
+        // onto the trick. So a guaranteed master — every higher
+        // card of its suit seen or held — leads before any such
+        // gamble, whatever its rank. Among gambles a non-point
+        // card still goes before a point card, and when every lead
+        // is an overtakable point card the cheapest point at the
+        // highest rank goes: a heart before the queen's 13.
+        let overtakable = Rank::ALL
+            .iter()
+            .filter(|rank| **rank > card.rank())
+            .any(|rank| {
+                let overtake = Card::new(*rank, card.suit());
+                !view.seen(overtake) && !view.hand.contains(&overtake)
+            });
+        if overtakable {
+            return if points(card) > 0 {
+                -1000 - points(card) * 40 + rank_value(card)
+            } else {
+                -500 + rank_value(card) * 10
+            };
         }
         return rank_value(card) * 10 + points(card) * 30;
     }
@@ -1436,6 +1445,53 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn shooting_lead_prefers_a_guaranteed_master_over_an_overtakable_card() {
+        // This seat has taken every point so far (10) and is
+        // shooting. The ace and king of diamonds have been seen,
+        // so the queen of diamonds is a guaranteed master, while
+        // the higher king of clubs could still be overtaken by
+        // the unseen ace of clubs, handing it the lead and any
+        // points shed onto the trick. Lead the master first.
+        let mut v = view(vec![
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::Three, Suit::Spades),
+        ]);
+        v.taken_points = [10, 0, 0, 0];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Diamonds)),
+            (Seat(1), card(Rank::Five, Suit::Diamonds)),
+            (Seat(2), card(Rank::Ace, Suit::Diamonds)),
+            (Seat(3), card(Rank::King, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Diamonds)))
+        );
+        // Control: the ace of clubs has been seen too, so the king
+        // of clubs is also a master and the higher master leads,
+        // as before.
+        v.played.extend([
+            (Seat(4), card(Rank::Two, Suit::Clubs)),
+            (Seat(1), card(Rank::Five, Suit::Clubs)),
+            (Seat(2), card(Rank::Ace, Suit::Clubs)),
+            (Seat(3), card(Rank::Seven, Suit::Clubs)),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Clubs)))
+        );
+        // Control: no master is held, so the highest gamble leads,
+        // as before.
+        v.played = Vec::new();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Clubs)))
         );
     }
 
