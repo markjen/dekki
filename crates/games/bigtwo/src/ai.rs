@@ -28,7 +28,12 @@
 //!   combinations goes before hand cost too, behind the
 //!   one-combination tier: it is a three-turn plan, where cost alone
 //!   can tie the pair that preserves two flushes with a lower pair
-//!   that breaks them and then prefer the lower pair. An unbeatable
+//!   that breaks them and then prefer the lower pair. A lead that
+//!   leaves exactly three combinations goes before hand cost next,
+//!   behind the two-combination tier, on the same reasoning one turn
+//!   later: it is a four-turn plan, where cost alone can tie the
+//!   pair that preserves two flushes and a single with a lower pair
+//!   that breaks the flushes. An unbeatable
 //!   lead that leaves exactly one combination goes first instead:
 //!   nobody can beat it, so no opponent gets a play before the lead
 //!   returns and the remaining combination goes out.
@@ -192,6 +197,11 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
 /// two flushes plus a pair is a three-turn plan if the pair leads,
 /// but cost ties that pair with a lower pair formed from the
 /// flushes, and strength then breaks a flush for a six-pair hand.
+/// A lead leaving exactly three combinations ranks ahead of hand
+/// cost after that: two flushes plus a pair and a king is a
+/// four-turn plan if the pair leads, but cost ties that pair with
+/// the lower pairs formed from the flushes, and strength then
+/// breaks both flushes.
 fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Card>> {
     // An unbeatable lead that leaves exactly one combination is a
     // forced finish: nobody can beat it, so the lead comes back with
@@ -227,6 +237,13 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
         .max_by_key(|cards| strength(cards));
     plays.iter().copied().min_by_key(|cards| {
         let rest = remaining(&view.hand, cards);
+        let one = rest.is_empty() || classify(&rest).is_some();
+        let two = is_two_combinations(&rest);
+        // A hand that partitions into two combinations often also
+        // partitions into three (a flush and a pair is also a flush
+        // and two singles), so the three-combination tier counts
+        // only hands the earlier tiers do not already cover.
+        let three = !one && !two && is_three_combinations(&rest);
         (
             lead_risk(
                 cards,
@@ -236,8 +253,9 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
                 highest_triple,
                 highest_five,
             ),
-            u8::from(!rest.is_empty() && classify(&rest).is_none()),
-            u8::from(!is_two_combinations(&rest)),
+            u8::from(!one),
+            u8::from(!two),
+            u8::from(!three),
             hand_cost(&rest),
             strength(cards),
         )
@@ -270,6 +288,35 @@ fn is_two_combinations(cards: &[Card]) -> bool {
             }
         }
         classify(&first_cards).is_some() && classify(&second_cards).is_some()
+    })
+}
+
+/// Whether `cards` partitions into exactly three combinations. The
+/// first combination must contain `cards[0]`, so each partition is
+/// tried once, and the remainder must partition into two. Only
+/// lengths that are the sum of three combination sizes (1, 2, 3 or
+/// 5) can, which bounds the subset search.
+fn is_three_combinations(cards: &[Card]) -> bool {
+    if !matches!(cards.len(), 3..=13) {
+        return false;
+    }
+    (1u32..(1 << cards.len())).any(|mask| {
+        if mask & 1 == 0 {
+            return false;
+        }
+        let first = mask.count_ones() as usize;
+        if !matches!(first, 1 | 2 | 3 | 5) {
+            return false;
+        }
+        let (mut first_cards, mut rest) = (Vec::new(), Vec::new());
+        for (index, card) in cards.iter().enumerate() {
+            if mask & (1 << index) != 0 {
+                first_cards.push(*card);
+            } else {
+                rest.push(*card);
+            }
+        }
+        classify(&first_cards).is_some() && is_two_combinations(&rest)
     })
 }
 
@@ -1413,12 +1460,75 @@ mod tests {
     }
 
     #[test]
-    fn leads_a_pair_when_no_lead_leaves_two_combinations() {
-        // The other complement: two flushes plus two loose cards.
-        // No lead leaves exactly two combinations — a flush leaves
-        // a flush and two singles, a pair leaves four pairs and two
-        // singles — so the tier is inert and hand cost decides, the
-        // lowest pair, as before.
+    fn leads_the_pair_that_leaves_two_flushes_and_a_king_rather_than_breaking_them() {
+        // Two flushes plus a pair of 4s and a king is a four-turn
+        // plan if the pair leads. Rank-group cost ties that pair
+        // with the lower pairs formed from the flushes (six rank
+        // groups either way), so cost and strength alone lead the
+        // pair of 3s and break both flushes. The lead leaving
+        // exactly three combinations goes first; leading the king
+        // also leaves three, but the pair is the weaker lead at
+        // the same cost, and a flush lead leaves three at a higher
+        // cost.
+        let (diamonds, hearts) = two_flushes();
+        let pair = vec![
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+        ];
+        let mut hand = diamonds.clone();
+        hand.extend(hearts.iter().copied());
+        hand.extend(pair.iter().copied());
+        hand.push(card(Rank::King, Suit::Clubs));
+        let v = view(hand.clone(), Vec::new(), [13, 9, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        for (diamond, heart) in diamonds.iter().zip(&hearts) {
+            legal.push(Action::Play(vec![*diamond, *heart]));
+        }
+        legal.push(Action::Play(pair.clone()));
+        legal.push(Action::Play(hearts));
+        legal.push(Action::Play(diamonds));
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(pair)));
+    }
+
+    #[test]
+    fn leads_the_king_leaving_three_combinations_into_a_two_card_seat() {
+        // The complement: the same hand facing a two-card seat.
+        // The pair of 4s still leaves two flushes and the king,
+        // but a pair lead could be followed by that seat's whole
+        // hand to go out, so `lead_risk` still ranks ahead of the
+        // three-combination tier and the king leads instead,
+        // leaving the flushes and the pair.
+        let (diamonds, hearts) = two_flushes();
+        let pair = vec![
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Diamonds),
+        ];
+        let mut hand = diamonds.clone();
+        hand.extend(hearts.iter().copied());
+        hand.extend(pair.iter().copied());
+        hand.push(card(Rank::King, Suit::Clubs));
+        let v = view(hand.clone(), Vec::new(), [13, 2, 9, 9]);
+        let mut legal: Vec<Action> = hand.iter().map(|c| Action::Play(vec![*c])).collect();
+        for (diamond, heart) in diamonds.iter().zip(&hearts) {
+            legal.push(Action::Play(vec![*diamond, *heart]));
+        }
+        legal.push(Action::Play(pair));
+        legal.push(Action::Play(hearts));
+        legal.push(Action::Play(diamonds));
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::King, Suit::Clubs)]))
+        );
+    }
+
+    #[test]
+    fn leads_a_loose_single_when_no_lead_leaves_two_combinations() {
+        // Two flushes plus two loose cards: no lead leaves exactly
+        // two combinations, but leading a loose single leaves two
+        // flushes and the other single, exactly three. That tier
+        // ranks ahead of the lowest pair hand cost and strength
+        // alone would lead, breaking both flushes, and the queen
+        // is the weaker of the two loose singles at the same cost.
         let (diamonds, hearts) = two_flushes();
         let mut hand = diamonds.clone();
         hand.extend(hearts.iter().copied());
@@ -1435,10 +1545,7 @@ mod tests {
         legal.push(Action::Play(diamonds));
         assert_eq!(
             choose_action(&v, &legal),
-            Some(Action::Play(vec![
-                card(Rank::Three, Suit::Diamonds),
-                card(Rank::Three, Suit::Hearts),
-            ]))
+            Some(Action::Play(vec![card(Rank::Queen, Suit::Diamonds)]))
         );
     }
 
