@@ -52,7 +52,10 @@
 //! - **Leading** plays low from a side suit, flushes the ace and king
 //!   of spades with a low spade when holding a protected queen, and
 //!   avoids leading spades while holding the ace or king with the
-//!   queen still out.
+//!   queen still out. It does not lead a guaranteed side-suit master
+//!   — every higher card of its suit seen or held — into a known void
+//!   while points are still outstanding: the void seat would shed the
+//!   queen or a heart onto a trick this seat wins for certain.
 //! - **The moon:** when one opponent has taken every point so far and
 //!   the total is large enough to matter, the strategy stops feeding
 //!   that seat points — including points shed into a trick that seat,
@@ -727,6 +730,11 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             // void in — they would shed nothing and keep shooting —
             // and prefer suits where others are void while the queen
             // is out, so points get shed onto someone else's trick.
+            // The exception is a guaranteed master — every higher
+            // card of its suit seen or held — led into a known void
+            // while points are still outstanding: this seat wins the
+            // trick for certain, so the void seat sheds the queen or
+            // a heart onto it and this seat collects them.
             score += 200 - rank_value(card) * 10 + suit_len * 6;
             let voids = view.known_voids(card.suit());
             if let Some(threat_seat) = threat
@@ -734,7 +742,21 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             {
                 score -= 150;
             }
-            if view.queen_out() && !voids.is_empty() {
+            let master = Rank::ALL
+                .iter()
+                .filter(|rank| **rank > card.rank())
+                .all(|rank| {
+                    let higher = Card::new(*rank, card.suit());
+                    view.seen(higher) || view.hand.contains(&higher)
+                });
+            let points_outstanding = view.queen_out()
+                || Rank::ALL.iter().any(|rank| {
+                    let heart = Card::new(*rank, Suit::Hearts);
+                    !view.seen(heart) && !view.hand.contains(&heart)
+                });
+            if master && !voids.is_empty() && points_outstanding {
+                score -= 400;
+            } else if view.queen_out() && !voids.is_empty() {
                 score += 40;
             }
         }
@@ -1857,6 +1879,61 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn lead_does_not_lead_a_side_suit_master_into_a_known_void() {
+        // Seat 2 is known void in clubs: it shed a diamond on a club
+        // lead. Leading the ace of clubs wins the trick for certain,
+        // so seat 2 sheds the queen of spades or a heart onto it and
+        // this seat collects the points. Lead the low heart instead,
+        // even while the queen is still out.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Two, Suit::Hearts),
+        ]);
+        v.played = vec![
+            (Seat(3), card(Rank::Three, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Seven, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Hearts)))
+        );
+        // Same once the queen has fallen: unseen hearts are still
+        // points seat 2 can shed onto the certain winner.
+        v.played.extend([
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), card(Rank::Three, Suit::Spades)),
+            (Seat(1), card(Rank::Four, Suit::Spades)),
+            (Seat(2), QUEEN_OF_SPADES),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Hearts)))
+        );
+        // Control: no point is outstanding — the queen and every
+        // other heart have been seen — so seat 2 can shed only a
+        // non-point card and the ace leads as before.
+        for rank in Rank::ALL {
+            if rank != Rank::Two {
+                v.played.push((Seat(2), card(rank, Suit::Hearts)));
+            }
+        }
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+        // Control: nobody is known void in clubs, so the ace leads
+        // as before even while the queen is out.
+        v.played = Vec::new();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
         );
     }
 
