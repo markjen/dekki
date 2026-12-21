@@ -56,7 +56,9 @@
 //!   the ace and king of spades while the queen is still out, then the
 //!   highest heart.
 //! - **Leading** plays low from a side suit, flushes the ace and king
-//!   of spades with a low spade when holding a protected queen, and
+//!   of spades with a low spade when holding a protected queen —
+//!   until both have been seen, when there is nothing left to flush
+//!   and a spade lead only strips the queen's own protection — and
 //!   avoids leading spades while holding the ace or king with the
 //!   queen still out. It does not lead a guaranteed master — every
 //!   higher card of its suit seen or held — in a side suit or in
@@ -759,8 +761,16 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             if view.hand.contains(&QUEEN_OF_SPADES) {
                 // Holding the queen with protection, a low spade
                 // flushes the ace and king so she can fall safely
-                // later. Short spades: do not invite the suit.
-                if suit_len >= 4 && card != QUEEN_OF_SPADES {
+                // later. Short spades: do not invite the suit. Once
+                // the ace and king have both been seen there is
+                // nothing left to flush — she is the master spade —
+                // and each spade lead only strips her own protection,
+                // bringing closer the trick she must win herself, so
+                // lead elsewhere and keep the protection until a
+                // void lets her be shed.
+                let flushable = !view.seen(Card::new(Rank::Ace, Suit::Spades))
+                    || !view.seen(Card::new(Rank::King, Suit::Spades));
+                if suit_len >= 4 && card != QUEEN_OF_SPADES && flushable {
                     score += 260 - rank_value(card) * 10;
                 } else {
                     score -= 300;
@@ -2108,6 +2118,52 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn lead_stops_flushing_spades_once_the_ace_and_king_are_seen() {
+        // Holding the queen with three low spades of protection, a
+        // low spade lead flushes the ace and king so she can fall
+        // safely later. Once both have been seen she is the master
+        // spade: there is nothing left to flush, and each spade
+        // lead only strips her own protection, bringing closer the
+        // trick she must win herself. Lead the low club instead,
+        // keeping the protection until a void lets her be shed.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Two, Suit::Spades),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Four, Suit::Spades),
+            card(Rank::Five, Suit::Clubs),
+        ]);
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Spades)))
+        );
+        // Only the ace seen: the king is still out there to flush,
+        // so the low spade still leads.
+        v.played = vec![
+            (Seat(2), card(Rank::Ace, Suit::Spades)),
+            (Seat(3), card(Rank::Six, Suit::Spades)),
+            (Seat(4), card(Rank::Seven, Suit::Spades)),
+            (Seat(1), card(Rank::Eight, Suit::Spades)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Spades)))
+        );
+        // Both seen: the flush is over and the low club leads.
+        v.played.extend([
+            (Seat(2), card(Rank::King, Suit::Spades)),
+            (Seat(3), card(Rank::Nine, Suit::Spades)),
+            (Seat(4), card(Rank::Ten, Suit::Spades)),
+            (Seat(1), card(Rank::Jack, Suit::Spades)),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Five, Suit::Clubs)))
         );
     }
 
