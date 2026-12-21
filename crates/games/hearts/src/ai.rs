@@ -46,6 +46,12 @@
 //!   one, in hope of handing the points on. Genuinely last to
 //!   act on a point-free trick, the highest winner sheds too: nobody
 //!   is behind to shed points onto it, unlike the known-void case.
+//!   On a point-free trick with a seat still to act known void in
+//!   the led suit and points outstanding, it likewise does not win
+//!   with a guaranteed master when an overtakable winner is held:
+//!   the void seat would shed the queen or a heart onto a trick
+//!   this seat wins for certain, while a seat behind that is not
+//!   known void may overtake the gamble and collect the shed.
 //! - **Discarding** (void in the led suit) sheds the queen first, then
 //!   the ace and king of spades while the queen is still out, then the
 //!   highest heart.
@@ -650,6 +656,39 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         && !effectively_last
     {
         return -400 + rank_value(card);
+    }
+    // A guaranteed master — every higher card of the led suit seen
+    // or held — wins this trick for certain, so winning with one
+    // while a seat still to act is known void in the led suit and
+    // points are outstanding (the queen out, or an unseen heart in
+    // another hand) lets the void seat shed those points onto this
+    // seat. An overtakable winner is better: a seat behind that is
+    // not known void may overtake it and collect the shed instead,
+    // mirroring the master-into-known-void lead guards. When every
+    // seat behind is known void nobody can overtake any winner, so
+    // the highest winner sheds as usual; the score below still
+    // orders masters highest-first when no gamble is held.
+    let master = Rank::ALL
+        .iter()
+        .filter(|rank| **rank > card.rank())
+        .all(|rank| {
+            let higher = Card::new(*rank, led);
+            view.seen(higher) || view.hand.contains(&higher)
+        });
+    let void_behind = known_voids.iter().any(|seat| {
+        *seat != view.seat
+            && !view
+                .trick
+                .iter()
+                .any(|(played_seat, _)| played_seat == seat)
+    });
+    let points_outstanding = view.queen_out()
+        || Rank::ALL.iter().any(|rank| {
+            let heart = Card::new(*rank, Suit::Hearts);
+            !view.seen(heart) && !view.hand.contains(&heart)
+        });
+    if master && void_behind && points_outstanding && !effectively_last {
+        return 40 + rank_value(card);
     }
     300 + rank_value(card) * 10
 }
@@ -2000,6 +2039,75 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Spades)))
+        );
+    }
+
+    #[test]
+    fn follow_does_not_win_with_a_master_into_a_known_void_behind() {
+        // Seat 4 led the ten of clubs and seat 2, still to act, is
+        // known void in clubs: it shed a diamond on a club lead.
+        // Winning with the ace of clubs wins the trick for certain,
+        // so seat 2 sheds the queen of spades or a heart onto it
+        // and this seat collects the points. Win with the queen of
+        // clubs instead: the unseen king may sit with seat 3, who
+        // would overtake and collect the shed.
+        let mut v = view(vec![
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Nine, Suit::Diamonds),
+        ]);
+        v.trick = vec![(Seat(4), card(Rank::Ten, Suit::Clubs))];
+        v.played = vec![
+            (Seat(3), card(Rank::Three, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Seven, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+        ];
+        let legal = plays(&[card(Rank::Queen, Suit::Clubs), card(Rank::Ace, Suit::Clubs)]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
+        );
+        // Control: nobody behind is known void in clubs, so the ace
+        // sheds as the highest winner as before.
+        v.played = Vec::new();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+        // Control: both seats behind are known void in clubs, so
+        // nobody can overtake the queen either and this seat
+        // collects any shed either way; the ace sheds as before.
+        v.played = vec![
+            (Seat(3), card(Rank::Three, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Seven, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+            (Seat(4), card(Rank::Two, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Eight, Suit::Diamonds)),
+            (Seat(3), card(Rank::Nine, Suit::Hearts)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+        // Control: no point is outstanding — the queen and every
+        // heart have been seen — so seat 2 can shed only a
+        // non-point card and the ace sheds as before.
+        v.played = vec![
+            (Seat(3), card(Rank::Three, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Seven, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+        ];
+        v.played.push((Seat(2), QUEEN_OF_SPADES));
+        for rank in Rank::ALL {
+            v.played.push((Seat(2), card(rank, Suit::Hearts)));
+        }
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
         );
     }
 
