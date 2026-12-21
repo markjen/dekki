@@ -56,7 +56,8 @@
 //! - **The moon:** when one opponent has taken every point so far and
 //!   the total is large enough to matter, the strategy stops feeding
 //!   that seat points — including points shed into a trick that seat,
-//!   still to act behind, could overtake — and tries to take a point
+//!   still to act behind, could overtake, and giving it only the
+//!   cheapest point when a shed is forced — and tries to take a point
 //!   itself, winning a point trick with its highest card when the
 //!   threat behind could otherwise overtake a duck or a low winner;
 //!   when it has taken every point itself and still holds
@@ -493,7 +494,12 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // highest card. Against a moon threat, do not feed points to
         // a trick it is winning or could still overtake from behind.
         if (threat == Some(winner_seat) || threat_can_overtake) && points(card) > 0 {
-            return -500 + rank_value(card);
+            // A point shed here feeds the shot, so it ranks below
+            // every non-point discard. When the hand holds only
+            // points and a shed is forced, give the threat the
+            // cheapest one — the highest heart, never the queen's
+            // 13 — mirroring the shooting discard above.
+            return -500 - points(card) * 40 + rank_value(card);
         }
         return match (card.suit(), card.rank()) {
             (Suit::Spades, Rank::Queen) => 1000,
@@ -1596,6 +1602,62 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn forced_point_discard_to_a_moon_threat_sheds_the_cheapest_point() {
+        // Seat 2 has taken every point so far (10) and is winning
+        // this trick; this seat is void in diamonds and holds only
+        // points, so a shed onto the threat is forced. Give it the
+        // highest heart, never the queen's 13 points.
+        let mut v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Two, Suit::Hearts),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![(Seat(2), card(Rank::Ace, Suit::Diamonds))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Same when the threat is still to act behind and could
+        // overtake the current winner to collect the shed.
+        v.trick = vec![
+            (Seat(4), card(Rank::Five, Suit::Diamonds)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Control: a non-point discard still beats every point, so
+        // the cheap heart stays in hand when one is held.
+        v.hand = vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+        ];
+        v.trick = vec![(Seat(2), card(Rank::Ace, Suit::Diamonds))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+        // Control: without the threat, the queen sheds first as
+        // usual onto another seat's trick.
+        v.taken_points = [0, 10, 1, 0];
+        v.hand = vec![
+            QUEEN_OF_SPADES,
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Two, Suit::Hearts),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
