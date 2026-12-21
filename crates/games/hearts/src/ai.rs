@@ -38,7 +38,12 @@
 //!   suit, nobody behind can overtake, so a winning card is played as
 //!   if last to act: the highest winner sheds on a point trick the
 //!   seat is collecting anyway, and the ace or king of spades is safe
-//!   to shed because the queen cannot be behind. Genuinely last to
+//!   to shed because the queen cannot be behind. The same shed
+//!   applies on a point trick when every winner held is guaranteed
+//!   to hold — every higher card of the suit is seen or held — so
+//!   no seat behind can overtake any of them; a winner a seat
+//!   behind could still overtake is preferred over a guaranteed
+//!   one, in hope of handing the points on. Genuinely last to
 //!   act on a point-free trick, the highest winner sheds too: nobody
 //!   is behind to shed points onto it, unlike the known-void case.
 //! - **Discarding** (void in the led suit) sheds the queen first, then
@@ -557,11 +562,37 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // overtake, play the lowest winner and hope to be overtaken;
         // if last, or every seat behind is known void in the led suit
         // and so cannot overtake, the points are ours either way, so
-        // shed the highest card of the suit.
-        return if effectively_last {
-            rank_value(card) * 10
+        // shed the highest card of the suit. The same holds when
+        // every winner held is guaranteed to hold — every higher
+        // card of the suit is seen or in this hand — even with seats
+        // behind still to act: nobody can overtake any winner, so
+        // shed the highest instead of keeping it for a later trick.
+        // A guaranteed winner still loses to a gamble a seat behind
+        // could overtake, which might hand the points on; the queen
+        // of spades is no such gamble, as she is never played to win.
+        let guaranteed = |candidate: Card| {
+            effectively_last
+                || Rank::ALL
+                    .iter()
+                    .filter(|rank| **rank > candidate.rank())
+                    .all(|rank| {
+                        let higher = Card::new(*rank, led);
+                        view.seen(higher) || view.hand.contains(&higher)
+                    })
+        };
+        if !guaranteed(card) {
+            return 200 - rank_value(card) * 10;
+        }
+        let gamble_available = view.hand.iter().any(|candidate| {
+            *candidate != QUEEN_OF_SPADES
+                && candidate.suit() == led
+                && rank_value(*candidate) > rank_value(winner_card)
+                && !guaranteed(*candidate)
+        });
+        return if gamble_available {
+            40 + rank_value(card)
         } else {
-            200 - rank_value(card) * 10
+            rank_value(card) * 10
         };
     }
     if last {
@@ -1507,6 +1538,64 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn sheds_the_highest_winner_when_no_winner_can_be_overtaken_on_a_point_trick() {
+        // Seat 4 led the ten of hearts and seats 2 and 3 are still to
+        // act behind this seat, but the ace of hearts has been seen,
+        // so both the queen and the king are guaranteed to hold:
+        // nobody behind can overtake either winner and take the
+        // point instead. The points are this seat's either way, so
+        // shed the king rather than winning low in hope of an
+        // overtake that cannot come.
+        let mut v = view(vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+        ]);
+        v.taken_points = [0, 4, 0, 0];
+        v.trick = vec![(Seat(4), card(Rank::Ten, Suit::Hearts))];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Hearts)),
+            (Seat(1), card(Rank::Six, Suit::Hearts)),
+            (Seat(2), card(Rank::Ace, Suit::Hearts)),
+            (Seat(3), card(Rank::Seven, Suit::Hearts)),
+        ];
+        let legal = plays(&[
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Control: the ace is unseen, so a seat behind could still
+        // overtake the queen and take the point; the lowest winner
+        // plays in hope of being overtaken, as usual.
+        v.taken_points = [0; 4];
+        v.played = Vec::new();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
+        );
+        // Control: holding the queen and ace with the king unseen,
+        // the queen is a gamble the king behind could overtake,
+        // while the ace is guaranteed to collect the point. The
+        // gamble is preferred over the guaranteed winner.
+        v.hand = vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Nine, Suit::Clubs),
+        ];
+        let legal = plays(&[
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Ace, Suit::Hearts),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
         );
     }
 
