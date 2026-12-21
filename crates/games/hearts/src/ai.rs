@@ -65,7 +65,10 @@
 //!   including shedding a low non-point card when void in the led
 //!   suit, and ducking with a low spade under the ace or king,
 //!   rather than feeding the queen to a point-free trick winner
-//!   and ending its own shot; following suit, it wins with the
+//!   and ending its own shot; when it cannot beat the winner of a
+//!   point-free trick it ducks with its lowest follower rather
+//!   than shedding its highest loser, keeping that card to win a
+//!   later trick in the suit; following suit, it wins with the
 //!   lowest card that is guaranteed to hold — nobody behind can
 //!   overtake it, or every higher card of the suit is seen or held
 //!   — preserving its masters for later tricks, and only gambles
@@ -452,6 +455,20 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             // would. Duck with a low spade and keep her for a trick
             // this seat wins.
             return -1000;
+        }
+        if following && trick_points == 0 && rank_value(card) < rank_value(winner_card) {
+            // Following suit under the winner of a point-free trick,
+            // this seat cannot win it, but the trick winner takes no
+            // point either, so the shot lives. Duck with the lowest
+            // follower instead of shedding the highest loser as a
+            // non-shooting seat would: the high card is this seat's
+            // best chance to win a later trick in the suit (the
+            // queen under the king, once the ace has been seen, is
+            // the top card left once the king falls), while a low
+            // follower can win no later trick the high card could
+            // not, and ducking is no use to a seat trying to take
+            // every point.
+            return -rank_value(card);
         }
         // Take every trick, and take points when offered. A discard
         // onto a trick that already carries points dumps the queen
@@ -1239,6 +1256,63 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn shooting_follow_ducks_low_under_a_point_free_winner() {
+        // This seat has taken every point so far (10) and is
+        // shooting. The king of clubs is winning a point-free trick
+        // and the ace of clubs has been seen, so the queen is the
+        // top club left once the king falls: duck with the three
+        // and keep her to win a later club trick, instead of
+        // shedding her as the highest loser.
+        let mut v = view(vec![
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Nine, Suit::Diamonds),
+        ]);
+        v.taken_points = [10, 0, 0, 0];
+        v.trick = vec![(Seat(4), card(Rank::King, Suit::Clubs))];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Clubs)),
+            (Seat(1), card(Rank::Five, Suit::Clubs)),
+            (Seat(2), card(Rank::Ace, Suit::Clubs)),
+            (Seat(3), card(Rank::Seven, Suit::Clubs)),
+        ];
+        let legal = plays(&[
+            card(Rank::Queen, Suit::Clubs),
+            card(Rank::Three, Suit::Clubs),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Clubs)))
+        );
+        // Control: the trick already carries a point, so its winner
+        // ends the shot either way and the queen sheds as the
+        // highest loser, as before.
+        v.trick = vec![
+            (Seat(4), card(Rank::King, Suit::Clubs)),
+            (Seat(3), card(Rank::Queen, Suit::Hearts)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
+        );
+        // Control: a winner is still played to win the trick rather
+        // than ducking low under it.
+        v.trick = vec![(Seat(4), card(Rank::Jack, Suit::Clubs))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
+        );
+        // Control: without the shot, the same point-free trick is
+        // ducked under with the highest loser as usual.
+        v.taken_points = [0, 10, 1, 0];
+        v.trick = vec![(Seat(4), card(Rank::King, Suit::Clubs))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
         );
     }
 
