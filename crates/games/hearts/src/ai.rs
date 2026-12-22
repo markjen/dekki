@@ -60,7 +60,11 @@
 //!   until both have been seen, when there is nothing left to flush
 //!   and a spade lead only strips the queen's own protection — and
 //!   avoids leading spades while holding the ace or king with the
-//!   queen still out. It does not lead a guaranteed master — every
+//!   queen still out, and never leads the queen herself while an
+//!   alternative exists: the ace and king holders duck under her
+//!   rather than overtake and collect her, and once both are seen
+//!   she is the master spade, so either way she wins her own
+//!   13 points. It does not lead a guaranteed master — every
 //!   higher card of its suit seen or held — in a side suit or in
 //!   spades into a known void while points are still outstanding:
 //!   the void seat would shed the queen or a heart onto a trick this
@@ -782,7 +786,19 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             }
         }
         Suit::Spades => {
-            if view.hand.contains(&QUEEN_OF_SPADES) {
+            if card == QUEEN_OF_SPADES {
+                // Never lead the queen herself while any alternative
+                // exists. With the ace or king still unseen, their
+                // holders duck under her rather than overtake and
+                // collect her 13 points, so she wins her own trick;
+                // once both have been seen she is the master spade
+                // and wins it for certain. Either way the lead
+                // collects 13 points a high heart lead would not.
+                // (Shooting leads return above, so this is only the
+                // non-shooting seat.) She still leads when she is
+                // the only legal card.
+                score -= 1000;
+            } else if view.hand.contains(&QUEEN_OF_SPADES) {
                 // Holding the queen with protection, a low spade
                 // flushes the ace and king so she can fall safely
                 // later. Short spades: do not invite the suit. Once
@@ -2366,6 +2382,47 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Diamonds)))
+        );
+    }
+
+    #[test]
+    fn lead_never_leads_the_queen_of_spades() {
+        // Short spades holding the queen, with only a high heart
+        // beside her: the queen and the low spade used to tie, and
+        // legal order could put the queen first. Leading her
+        // collects her own 13 points — the ace and king holders
+        // duck under her rather than overtake and collect her —
+        // so the low spade leads instead.
+        let v = view(vec![
+            QUEEN_OF_SPADES,
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Ace, Suit::Hearts),
+        ]);
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Spades)))
+        );
+        // Once the ace and king have both been seen she is the
+        // master spade and a queen lead wins her 13 points for
+        // certain, so even the ace of hearts leads before her.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Ace, Suit::Hearts)]);
+        v.played = vec![
+            (Seat(2), card(Rank::Ace, Suit::Spades)),
+            (Seat(3), card(Rank::King, Suit::Spades)),
+            (Seat(4), card(Rank::Six, Suit::Spades)),
+            (Seat(1), card(Rank::Seven, Suit::Spades)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
+        );
+        // Forced: she is the only legal lead, so she still leads.
+        let legal = plays(&[QUEEN_OF_SPADES]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
