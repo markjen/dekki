@@ -796,8 +796,11 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
                 // collects 13 points a high heart lead would not.
                 // (Shooting leads return above, so this is only the
                 // non-shooting seat.) She still leads when she is
-                // the only legal card.
-                score -= 1000;
+                // the only legal card. The penalty sits below the
+                // worst alternative lead (a side-suit master into
+                // an all-void suit scores about -1084), so no
+                // alternative is ever passed over for her.
+                score -= 2000;
             } else if view.hand.contains(&QUEEN_OF_SPADES) {
                 // Holding the queen with protection, a low spade
                 // flushes the ace and king so she can fall safely
