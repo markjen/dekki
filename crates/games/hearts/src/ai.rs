@@ -77,8 +77,12 @@
 //!   that seat points — including points shed into a trick that seat,
 //!   still to act behind, could overtake, and giving it only the
 //!   cheapest point when a shed is forced — and tries to take a point
-//!   itself, winning a point trick with its highest card when the
-//!   threat behind could otherwise overtake a duck or a low winner,
+//!   itself, leading a guaranteed master heart — every higher heart
+//!   seen or held — when no seat is known void in hearts, so it wins
+//!   the led heart's point for certain and the shot stops instead of
+//!   continuing on a point-free side-suit lead, winning a point trick
+//!   with its highest card when the threat behind could otherwise
+//!   overtake a duck or a low winner,
 //!   and overtaking the threat's point-free winning trick when a
 //!   seat still to act is known void in the led suit, so the void
 //!   seat sheds its points onto this seat instead of feeding the
@@ -783,6 +787,22 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             score -= rank_value(card) * 12;
             if view.queen_out() || view.hand.contains(&QUEEN_OF_SPADES) {
                 score -= 200;
+            }
+            if threat.is_some() && master && view.known_voids(Suit::Hearts).is_empty() {
+                // Against a moon threat, a guaranteed master heart
+                // — every higher heart seen or held — wins this
+                // trick for certain, so this seat takes the led
+                // heart's point itself and the shot stops. That
+                // beats the usual low side-suit lead, which is
+                // point-free and lets the shot continue. A heart a
+                // higher unseen heart could overtake gets no bonus:
+                // the threat may hold that card and collect the
+                // point instead. Nor does a master heart lead into
+                // a known void in hearts, whose seat could shed
+                // the queen onto a trick this seat wins for
+                // certain. Among master hearts the lowest still
+                // leads, by the rank penalty above.
+                score += 700;
             }
         }
         Suit::Spades => {
@@ -2426,6 +2446,69 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn lead_master_heart_to_stop_a_moon_threat() {
+        // Seat 2 has taken every point so far (10). The ace of
+        // hearts is a guaranteed master, so leading it wins the
+        // trick for certain and this seat takes a point itself,
+        // stopping the shot; the usual low club lead is point-free
+        // and lets the shot continue.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Four, Suit::Clubs),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
+        );
+        // Control: no moon threat, so the low club leads as usual
+        // and the ace of hearts stays in hand.
+        v.taken_points = [0, 10, 1, 0];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Clubs)))
+        );
+        // Control: the king of hearts is no master while the ace
+        // is unseen — the threat may hold it and overtake to
+        // collect the point — so the low club still leads.
+        v.taken_points = [0, 10, 0, 0];
+        v.hand[0] = card(Rank::King, Suit::Hearts);
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Clubs)))
+        );
+        // Once the ace has been seen the king is the master heart
+        // and leads to stop the shot.
+        v.played = vec![
+            (Seat(2), card(Rank::Ace, Suit::Hearts)),
+            (Seat(3), card(Rank::Six, Suit::Hearts)),
+            (Seat(4), card(Rank::Seven, Suit::Hearts)),
+            (Seat(1), card(Rank::Eight, Suit::Hearts)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Control: seat 3 is known void in hearts — it shed a
+        // diamond on the threat's ace-of-hearts trick — so it
+        // could shed the queen onto a master heart lead this seat
+        // wins for certain; the low club leads instead.
+        v.played = vec![
+            (Seat(1), card(Rank::Five, Suit::Hearts)),
+            (Seat(2), card(Rank::Ace, Suit::Hearts)),
+            (Seat(3), card(Rank::Two, Suit::Diamonds)),
+            (Seat(4), card(Rank::Six, Suit::Hearts)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Clubs)))
         );
     }
 
