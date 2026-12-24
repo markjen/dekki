@@ -54,7 +54,10 @@
 //!   known void may overtake the gamble and collect the shed.
 //! - **Discarding** (void in the led suit) sheds the queen first, then
 //!   the ace and king of spades while the queen is still out, then the
-//!   highest heart.
+//!   highest heart; below those, while points are still outstanding,
+//!   it sheds the last card of a suit to create a void ahead of a
+//!   higher card from a longer suit, so the next lead of that suit
+//!   lets this seat shed points instead of following.
 //! - **Leading** plays low from a side suit, flushes the ace and king
 //!   of spades with a low spade when holding a protected queen —
 //!   until both have been seen, when there is nothing left to flush
@@ -549,6 +552,22 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             // 13 — mirroring the shooting discard above.
             return -500 - points(card) * 40 + rank_value(card);
         }
+        // Below the queen, ace/king-of-spades, and heart sheds, the
+        // last card of a suit is worth more gone than a higher card
+        // from a longer suit while points are still outstanding
+        // (the queen out, or an unseen heart in another hand):
+        // shedding it creates a void, so the next lead of that suit
+        // lets this seat shed points instead of following. With no
+        // points outstanding a void sheds nothing, so the highest
+        // card goes as usual. Among singletons the higher card goes
+        // first, shedding the most danger with the void.
+        let points_outstanding = view.queen_out()
+            || Rank::ALL.iter().any(|rank| {
+                let heart = Card::new(*rank, Suit::Hearts);
+                !view.seen(heart) && !view.hand.contains(&heart)
+            });
+        let creates_void =
+            points_outstanding && view.hand.len() > 1 && view.suit_cards(card.suit()).len() == 1;
         return match (card.suit(), card.rank()) {
             (Suit::Spades, Rank::Queen) => 1000,
             (Suit::Spades, Rank::Ace) if view.queen_out() => 900,
@@ -556,6 +575,7 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             (Suit::Hearts, _) => 600 + rank_value(card) * 10,
             (Suit::Spades, Rank::Ace) => 500,
             (Suit::Spades, Rank::King) => 490,
+            _ if creates_void => 450 + rank_value(card),
             _ => rank_value(card) * 10,
         };
     }
@@ -2509,6 +2529,63 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Three, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn discard_creates_a_void_below_the_point_sheds() {
+        // Void in the led clubs, queen still out: the singleton
+        // three of diamonds goes ahead of the higher jack of spades
+        // from a longer suit, creating a diamond void to shed
+        // points on the next diamond lead.
+        let mut v = view(vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Jack, Suit::Spades),
+        ]);
+        v.trick = vec![(Seat(4), card(Rank::Five, Suit::Clubs))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // Control: with a second diamond held the three creates no
+        // void, so the highest card sheds as usual.
+        v.hand.push(card(Rank::Four, Suit::Diamonds));
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Jack, Suit::Spades)))
+        );
+        // Control: no points outstanding — queen and every heart
+        // seen — a void would shed nothing, so the highest card
+        // sheds instead of the singleton.
+        v.hand.pop();
+        v.played = Rank::ALL
+            .iter()
+            .map(|rank| (Seat(2), card(*rank, Suit::Hearts)))
+            .chain([(Seat(3), QUEEN_OF_SPADES)])
+            .collect();
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Jack, Suit::Spades)))
+        );
+        // The queen and a heart still shed ahead of the singleton:
+        // creating a void never keeps points that can go now.
+        v.played = Vec::new();
+        v.hand.push(QUEEN_OF_SPADES);
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        v.hand.pop();
+        v.hand.push(card(Rank::Ace, Suit::Hearts));
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
         );
     }
 
