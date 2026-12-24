@@ -81,7 +81,9 @@
 //!   still to act behind, could overtake, and giving it only the
 //!   cheapest point when a shed is forced — and tries to take a point
 //!   itself, leading a guaranteed master heart — every higher heart
-//!   seen or held — when no seat is known void in hearts, so it wins
+//!   seen or held — when no seat is known void in hearts, or when
+//!   the queen of spades is no longer out so a void seat can shed
+//!   only a heart onto it, so it wins
 //!   the led heart's point for certain and the shot stops instead of
 //!   continuing on a point-free side-suit lead, winning a point trick
 //!   with its highest card when the threat behind could otherwise
@@ -808,7 +810,10 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             if view.queen_out() || view.hand.contains(&QUEEN_OF_SPADES) {
                 score -= 200;
             }
-            if threat.is_some() && master && view.known_voids(Suit::Hearts).is_empty() {
+            if threat.is_some()
+                && master
+                && (view.known_voids(Suit::Hearts).is_empty() || !view.queen_out())
+            {
                 // Against a moon threat, a guaranteed master heart
                 // — every higher heart seen or held — wins this
                 // trick for certain, so this seat takes the led
@@ -817,11 +822,15 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
                 // point-free and lets the shot continue. A heart a
                 // higher unseen heart could overtake gets no bonus:
                 // the threat may hold that card and collect the
-                // point instead. Nor does a master heart lead into
-                // a known void in hearts, whose seat could shed
-                // the queen onto a trick this seat wins for
-                // certain. Among master hearts the lowest still
-                // leads, by the rank penalty above.
+                // point instead. Nor, while the queen is still
+                // out, does a master heart lead into a known void
+                // in hearts, whose seat could shed her onto a
+                // trick this seat wins for certain; once she is
+                // seen or held here that shed is impossible, and a
+                // heart shed by the void seat only adds a point to
+                // a trick that already stops the shot. Among master
+                // hearts the lowest still leads, by the rank
+                // penalty above.
                 score += 700;
             }
         }
@@ -2529,6 +2538,21 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Three, Suit::Clubs)))
+        );
+        // But once the queen has been seen — dropped on the
+        // threat's ace of spades — the void seat cannot shed her
+        // onto the master heart lead, only a heart, so the king
+        // leads into the void and stops the shot.
+        v.taken_points = [0, 23, 0, 0];
+        v.played.extend([
+            (Seat(2), card(Rank::Ace, Suit::Spades)),
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), QUEEN_OF_SPADES),
+            (Seat(1), card(Rank::Three, Suit::Spades)),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
         );
     }
 
