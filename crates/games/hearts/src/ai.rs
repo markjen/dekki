@@ -90,10 +90,13 @@
 //!   overtake a duck or a low winner — or with its lowest guaranteed
 //!   winner, every higher card seen or held, when the threat cannot
 //!   overtake that card, preserving its masters for later tricks
-//!   while still stopping the shot for certain —
-//!   and overtaking the threat's point-free winning trick when a
-//!   seat still to act is known void in the led suit, so the void
-//!   seat sheds its points onto this seat instead of feeding the
+//!   while still stopping the shot for certain — stealing a point
+//!   trick the threat is already winning with that same lowest
+//!   guaranteed winner, or its highest card when no winner is
+//!   guaranteed, and overtaking the threat's point-free winning
+//!   trick when a seat still to act is known void in the led suit,
+//!   so the void seat sheds its points onto this seat instead of
+//!   feeding the
 //!   threat;
 //!   when it has taken every point itself and still holds
 //!   the high cards to keep winning, it plays to take the rest —
@@ -662,7 +665,26 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         });
     if threat.is_some() && trick_points > 0 && winner_seat == threat.unwrap_or(view.seat) {
         // Stealing a point trick from the moon threat stops the shot.
-        return 900 + rank_value(card);
+        // A guaranteed winner — every higher card of the led suit
+        // seen or in this hand — cannot be overtaken from behind, so
+        // the lowest such winner steals the trick for certain and
+        // preserves masters for later tricks, mirroring the
+        // threat-behind point trick above. With no guaranteed winner
+        // held, steal as high as possible and hope no seat behind
+        // overtakes that either (an overtake from behind would take
+        // the points and stop the shot just the same).
+        let guaranteed = Rank::ALL
+            .iter()
+            .filter(|rank| **rank > card.rank())
+            .all(|rank| {
+                let higher = Card::new(*rank, led);
+                view.seen(higher) || view.hand.contains(&higher)
+            });
+        return if guaranteed {
+            950 - rank_value(card)
+        } else {
+            900 + rank_value(card)
+        };
     }
     if threat == Some(winner_seat) && trick_points == 0 && void_behind && points_outstanding {
         // The moon threat is winning a point-free trick and a seat
@@ -1409,6 +1431,51 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn steals_a_moon_threats_point_trick_with_the_lowest_guaranteed_winner() {
+        // Seat 2 has taken every point so far (10) and is winning
+        // this heart trick with the five. Ducking with the four lets
+        // seat 2 collect the points and keep shooting, so steal the
+        // trick. Holding the ace as well, the king is a guaranteed
+        // winner — no seat behind can overtake it, because the only
+        // higher heart is in this hand — so the king steals for
+        // certain and the ace master is preserved, instead of
+        // spending the ace. The nine is still a gamble a seat
+        // behind could overtake, so it ranks below both.
+        let mut v = view(vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Ace, Suit::Hearts),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![(Seat(2), card(Rank::Five, Suit::Hearts))];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Without the ace, no winner is guaranteed — the ace is
+        // unseen behind — so steal as high as possible instead.
+        v.hand = vec![
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
+        );
+        // Control: without the threat, the same trick is ducked
+        // under as usual.
+        v.taken_points = [0, 10, 1, 0];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Four, Suit::Hearts)))
         );
     }
 
