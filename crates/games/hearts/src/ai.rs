@@ -87,7 +87,10 @@
 //!   the led heart's point for certain and the shot stops instead of
 //!   continuing on a point-free side-suit lead, winning a point trick
 //!   with its highest card when the threat behind could otherwise
-//!   overtake a duck or a low winner,
+//!   overtake a duck or a low winner — or with its lowest guaranteed
+//!   winner, every higher card seen or held, when the threat cannot
+//!   overtake that card, preserving its masters for later tricks
+//!   while still stopping the shot for certain —
 //!   and overtaking the threat's point-free winning trick when a
 //!   seat still to act is known void in the led suit, so the void
 //!   seat sheds its points onto this seat instead of feeding the
@@ -605,13 +608,29 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
     if threat_can_overtake && trick_points > 0 {
         // A point trick the moon threat behind could still overtake:
         // ducking, or winning low and hoping to be overtaken, hands
-        // the threat the points and keeps the shot alive. Win it as
-        // high as possible instead, taking a point to stop the shot;
-        // a duck is only the fallback when no winner is held.
-        return if beats_winner {
-            900 + rank_value(card)
+        // the threat the points and keeps the shot alive. Win it
+        // instead, taking a point to stop the shot; a duck is only
+        // the fallback when no winner is held. A guaranteed winner
+        // — every higher card of the led suit seen or in this hand —
+        // cannot be overtaken by the threat, so the lowest such
+        // winner stops the shot for certain and preserves masters
+        // for later tricks, mirroring the shooting follow. With no
+        // guaranteed winner held, win as high as possible and hope
+        // the threat cannot overtake that either.
+        if !beats_winner {
+            return -200 + rank_value(card);
+        }
+        let guaranteed = Rank::ALL
+            .iter()
+            .filter(|rank| **rank > card.rank())
+            .all(|rank| {
+                let higher = Card::new(*rank, led);
+                view.seen(higher) || view.hand.contains(&higher)
+            });
+        return if guaranteed {
+            900 - rank_value(card)
         } else {
-            -200 + rank_value(card)
+            850 + rank_value(card)
         };
     }
     if !beats_winner {
@@ -1372,6 +1391,24 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Four, Suit::Hearts)))
+        );
+        // Holding the ace as well, the king is a guaranteed winner:
+        // the threat behind cannot overtake it, because the only
+        // higher heart is in this hand. Win with the king and keep
+        // the ace master for a later trick, instead of spending
+        // the ace to stop a shot the king already stops for
+        // certain. The nine is still a gamble the threat could
+        // overtake with a higher heart, so it ranks below both.
+        v.played = Vec::new();
+        v.hand = vec![
+            card(Rank::Nine, Suit::Hearts),
+            card(Rank::King, Suit::Hearts),
+            card(Rank::Ace, Suit::Hearts),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Hearts)))
         );
     }
 
