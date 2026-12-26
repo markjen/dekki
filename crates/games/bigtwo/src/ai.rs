@@ -38,8 +38,14 @@
 //!   three-combination tier, on the same reasoning one turn later
 //!   again: it is a five-turn plan, where cost alone can tie the
 //!   single that preserves two flushes and two singles with a lower
-//!   pair that breaks the flushes. An unbeatable
-//!   lead that leaves exactly one combination goes first instead:
+//!   pair that breaks the flushes. A lead that leaves exactly five
+//!   combinations goes before hand cost next, behind the
+//!   four-combination tier, on the same reasoning one turn later
+//!   again: it is a six-turn plan, where cost alone can tie the
+//!   pair formed from a flush and a matching single with the queen
+//!   that preserves the flush, and strength then breaks the flush.
+//!   An unbeatable lead that leaves exactly one combination goes
+//!   first instead:
 //!   nobody can beat it, so no opponent gets a play before the lead
 //!   returns and the remaining combination goes out.
 //! - **Follow:** play only when it makes the hand cheaper, and hold 2s
@@ -269,7 +275,12 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
 /// ranks ahead of hand cost after that: two flushes plus a queen,
 /// a king and an ace is a five-turn plan if the queen leads, but
 /// cost ties that single with the lower pairs formed from the
-/// flushes, and strength then breaks both flushes.
+/// flushes, and strength then breaks both flushes. A lead leaving
+/// exactly five combinations ranks ahead of hand cost after that:
+/// a flush, two matching singles, a pair, a queen and a king is a
+/// six-turn plan if the queen leads, but cost ties that single
+/// with the lower pairs formed from the flush and a matching
+/// single, and strength then breaks the flush.
 fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Card>> {
     // An unbeatable lead that leaves exactly one combination is a
     // forced finish: nobody can beat it, so the lead comes back with
@@ -318,6 +329,12 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
         // four-combination tier counts only hands the earlier tiers
         // do not already cover.
         let four = !one && !two && !three && is_four_combinations(&rest);
+        // Likewise, a hand that partitions into four combinations
+        // often also partitions into five (a flush, a pair and two
+        // singles is also a flush and four singles), so the
+        // five-combination tier counts only hands the earlier tiers
+        // do not already cover.
+        let five = !one && !two && !three && !four && is_five_combinations(&rest);
         (
             lead_risk(
                 cards,
@@ -331,6 +348,7 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
             u8::from(!two),
             u8::from(!three),
             u8::from(!four),
+            u8::from(!five),
             hand_cost(&rest),
             strength(cards),
         )
@@ -3566,6 +3584,129 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(vec![card(Rank::Two, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
+    fn leads_the_queen_that_leaves_a_flush_two_singles_a_pair_and_a_king() {
+        // A flush, matching 3 and 5 singles, a pair of 6s, a queen
+        // and a king. Leading the queen leaves the flush, both
+        // singles, the pair and the king — five combinations, not
+        // four, since no straight, full house or second flush
+        // groups them further. Leading a pair of 3s or 5s formed
+        // from the flush and a matching single ties on hand cost
+        // (seven rank groups either way) and wins on strength, so
+        // cost alone breaks the flush; the five-combination tier
+        // leads the queen instead, ahead of the king, which also
+        // leaves five combinations at the same cost.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+        ];
+        let v = view(hand, Vec::new(), [11, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Spades),
+            ]),
+            Action::Play(vec![
+                card(Rank::Five, Suit::Diamonds),
+                card(Rank::Five, Suit::Spades),
+            ]),
+            Action::Play(vec![card(Rank::Queen, Suit::Hearts)]),
+            Action::Play(vec![card(Rank::King, Suit::Spades)]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Queen, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
+    fn leads_a_pair_not_a_queen_leaving_five_combinations_into_a_one_card_seat() {
+        // The complement: the same hand would lead the queen to
+        // leave five combinations, but a seat holds one card and
+        // could follow a single to go out, so lead risk still
+        // ranks ahead of the five-combination tier and the lowest
+        // pair leads instead — a pair cannot be followed by a
+        // one-card seat.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+        ];
+        let v = view(hand, Vec::new(), [11, 1, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Spades),
+            ]),
+            Action::Play(vec![
+                card(Rank::Five, Suit::Diamonds),
+                card(Rank::Five, Suit::Spades),
+            ]),
+            Action::Play(vec![card(Rank::Queen, Suit::Hearts)]),
+            Action::Play(vec![card(Rank::King, Suit::Spades)]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Spades),
+            ]))
+        );
+    }
+
+    #[test]
+    fn leads_the_queen_leaving_four_combinations_ahead_of_five() {
+        // The other complement: a flush, matching 3 and 5 singles,
+        // three 6s and a queen. Leading the queen leaves the
+        // flush, both singles and the triple — four combinations
+        // (which also partition into five), while leading a pair
+        // of 6s leaves the flush and four singles, exactly five.
+        // The four-combination tier still ranks ahead of the
+        // five-combination tier, so the queen leads.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Spades),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Clubs),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Six, Suit::Spades),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Queen, Suit::Hearts),
+        ];
+        let v = view(hand, Vec::new(), [11, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Six, Suit::Clubs),
+                card(Rank::Six, Suit::Hearts),
+            ]),
+            Action::Play(vec![card(Rank::Queen, Suit::Hearts)]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Queen, Suit::Hearts)]))
         );
     }
 
