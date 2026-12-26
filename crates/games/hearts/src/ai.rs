@@ -972,10 +972,13 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
     // it continue on a point-free low lead. A void held only by
     // the threat earns nothing: the threat sheds no point onto
     // another seat's trick. With no unseen heart left there is
-    // no point to collect, so the guards stand. The floor ranks
-    // this hopeful shed below a master heart lead, which takes
-    // its point for certain, and above every point-free lead;
-    // among such masters the lowest still leads, by rank. The
+    // no point to collect, so the guards stand. The floor band
+    // (306-318) ranks this hopeful shed below a master heart
+    // lead, which takes its point for certain — 332 even for
+    // the ace with the queen held here, where the hearts branch
+    // subtracts 200 — and above every point-free lead (at most
+    // about 258); among such masters the lowest still leads, by
+    // rank. The
     // queen herself is excluded: as master spade she would win
     // her own 13 points, which no shed is worth. The all-void
     // guard below still applies on top of it.
@@ -990,7 +993,7 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
             .iter()
             .any(|seat| *seat != threat_seat && *seat != view.seat)
     {
-        score = score.max(400 - rank_value(card));
+        score = score.max(320 - rank_value(card));
     }
     // A suit every other seat is known void in is a certain winner
     // by voids rather than by rank: nobody can follow, so even a
@@ -2841,6 +2844,30 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // A master heart also leads ahead of the master club
+        // when the queen is held here rather than seen: the
+        // hearts branch subtracts 200 for holding her, so the
+        // ace of hearts scores 332 and the floor must sit below
+        // that while staying above the low diamond.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Ace, Suit::Hearts),
+            QUEEN_OF_SPADES,
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Diamonds),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.played = vec![
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Eight, Suit::Clubs)),
+            (Seat(3), card(Rank::Two, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
         );
     }
 
