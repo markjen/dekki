@@ -49,10 +49,14 @@ push to main (server paths) ──> Deploy workflow ──> build + push image
    production revision's image digest equals the staging digest:
    `gcloud run services describe dekki-table-service --project dekki-prod --region us-central1 --format='value(spec.template.spec.containers[0].image)'`
 
-The promote job waits up to 25 minutes for the protected apply. If the
-apply fails or the wait times out, open the exact apply run from the
-promotion log. A run awaiting approval or still executing may continue
-after a timeout, so check its status before dispatching again.
+The promote job waits up to 25 minutes for the protected apply. A
+just-dispatched run can answer 404 for a few seconds before the API
+shows it, so both apply waiters (staging and production) treat a 404
+as still pending and keep polling. Any other lookup error fails the
+step at once. If the apply fails or the wait times out, open the exact
+apply run from the promotion log. A run awaiting approval or still
+executing may continue after a timeout, so check its status before
+dispatching again.
 
 Until the production app root lands (separate issue — the prod root
 is DNS-only today), the promote job is expected to fail at the

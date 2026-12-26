@@ -198,8 +198,19 @@ jobs:
           set -euo pipefail
           # The exact run verifies its own post-apply plan before succeeding.
           deadline=$((SECONDS + 1500))
+          lookup_err="$RUNNER_TEMP/apply-run-lookup.err"
           while [[ $SECONDS -lt $deadline ]]; do
-            status=$(gh run view "$APPLY_RUN_ID" --json status,conclusion --jq '"\(.status)/\(.conclusion)"')
+            # A just-dispatched run can 404 for a few seconds before the
+            # API shows it: keep waiting. Any other lookup error fails.
+            if ! status=$(gh run view "$APPLY_RUN_ID" --json status,conclusion --jq '"\(.status)/\(.conclusion)"' 2>"$lookup_err"); then
+              if grep -q 'HTTP 404' "$lookup_err"; then
+                echo "Apply run $APPLY_RUN_ID is not visible yet (HTTP 404); still waiting."
+                sleep 10
+                continue
+              fi
+              echo "::error::Could not read staging apply run $APPLY_RUN_ID: $(cat "$lookup_err")"
+              exit 1
+            fi
             echo "Apply run $APPLY_RUN_ID: $status"
             case "$status" in
               completed/success)
@@ -375,8 +386,21 @@ jobs:
           set -euo pipefail
           deadline=$((SECONDS + 1500))
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$APPLY_RUN_ID"
+          lookup_err="$RUNNER_TEMP/apply-run-lookup.err"
           while [[ $SECONDS -lt $deadline ]]; do
-            status=$(gh run view "$APPLY_RUN_ID" --json status,conclusion --jq '"\(.status)/\(.conclusion)"')
+            # A just-dispatched run can 404 for a few seconds before the
+            # API shows it (deploy run 50544889917 failed on the first
+            # lookup of an apply that then succeeded): keep waiting.
+            # Any other lookup error fails.
+            if ! status=$(gh run view "$APPLY_RUN_ID" --json status,conclusion --jq '"\(.status)/\(.conclusion)"' 2>"$lookup_err"); then
+              if grep -q 'HTTP 404' "$lookup_err"; then
+                echo "Production apply run $APPLY_RUN_ID is not visible yet (HTTP 404); still waiting."
+                sleep 10
+                continue
+              fi
+              echo "::error::Could not read production apply run $APPLY_RUN_ID: $(cat "$lookup_err") — see $run_url"
+              exit 1
+            fi
             echo "Production apply run $APPLY_RUN_ID: $status"
             case "$status" in
               completed/success)
