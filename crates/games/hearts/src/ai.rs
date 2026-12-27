@@ -109,7 +109,12 @@
 //!   trick when a seat still to act is known void in the led suit,
 //!   so the void seat sheds its points onto this seat instead of
 //!   feeding the
-//!   threat;
+//!   threat, and winning a point-free trick with the lowest
+//!   guaranteed winner when the threat behind could overtake the
+//!   current winner and a void seat behind would shed points onto
+//!   it, so the shed lands on this seat instead — a winner the
+//!   threat could still overtake ranks below ducking there, since
+//!   it wastes the card without stopping the shed;
 //!   when it has taken every point itself and still holds
 //!   the high cards to keep winning, it plays to take the rest —
 //!   including shedding a low non-point card when void in the led
@@ -714,6 +719,47 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         } else {
             900 - rank_value(card)
         };
+    }
+    if threat_can_overtake && trick_points == 0 && points_outstanding {
+        // The moon threat is still to act behind on a point-free
+        // trick and could overtake the current winner, and a
+        // non-threat seat still to act is known void in the led
+        // suit: ducking lets the threat win the trick and the void
+        // seat shed the queen or a heart onto it, feeding the shot
+        // just as if the threat were already winning. Win instead
+        // with the lowest guaranteed winner — every higher card of
+        // the led suit seen or in this hand — which the threat
+        // cannot overtake, so the shed lands on this seat and the
+        // shot stops, preserving masters for later tricks. A
+        // winner the threat could still overtake ranks below
+        // ducking: the threat takes the trick and the shed either
+        // way, so the card is better kept. With no void seat
+        // behind, no shed is coming and the duck stands; with no
+        // points outstanding the void seat can shed only a
+        // non-point card. The queen of spades never reaches here:
+        // she is never played to win.
+        let void_behind_threat = known_voids.iter().any(|seat| {
+            Some(*seat) != threat
+                && *seat != view.seat
+                && !view
+                    .trick
+                    .iter()
+                    .any(|(played_seat, _)| played_seat == seat)
+        });
+        if void_behind_threat {
+            let guaranteed = Rank::ALL
+                .iter()
+                .filter(|rank| **rank > card.rank())
+                .all(|rank| {
+                    let higher = Card::new(*rank, led);
+                    view.seen(higher) || view.hand.contains(&higher)
+                });
+            return if guaranteed {
+                900 - rank_value(card)
+            } else {
+                40 + rank_value(card)
+            };
+        }
     }
     if trick_points > 0 {
         // Winning points is bad. If a seat behind could still
@@ -2598,6 +2644,120 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Diamonds)))
+        );
+    }
+
+    #[test]
+    fn wins_a_point_free_trick_the_moon_threat_behind_could_overtake() {
+        // Seat 2 has taken every point so far (10) and is still to
+        // act behind this seat on a point-free trick seat 4 is
+        // winning with the ten of diamonds. The jack of diamonds is
+        // unseen, so seat 2 could overtake the ten; seat 3, also
+        // still to act, is known void in diamonds — it shed a club
+        // on a diamond lead — and would shed the queen of spades or
+        // a heart onto seat 2 if seat 2 wins, feeding the shot.
+        // Ducking with the nine lets that happen, so win instead
+        // with the lowest guaranteed winner: every diamond above
+        // the queen is in this hand, so seat 2 cannot overtake her
+        // and seat 3's shed lands here, stopping the shot.
+        let mut v = view(vec![
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::King, Suit::Diamonds),
+            card(Rank::Ace, Suit::Diamonds),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.trick = vec![(Seat(4), card(Rank::Ten, Suit::Diamonds))];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Diamonds)),
+            (Seat(1), card(Rank::Six, Suit::Diamonds)),
+            (Seat(2), card(Rank::Seven, Suit::Diamonds)),
+            (Seat(3), card(Rank::Four, Suit::Clubs)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Diamonds)))
+        );
+        // Control: nobody behind is known void in diamonds, so no
+        // shed is coming even if the threat overtakes, and the
+        // nine ducks under as usual.
+        v.played = Vec::new();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Diamonds)))
+        );
+        // Control: seat 3 is known void but there is no moon
+        // threat, so the shed landing on whoever wins is their
+        // problem and the nine ducks under as usual.
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Diamonds)),
+            (Seat(1), card(Rank::Six, Suit::Diamonds)),
+            (Seat(2), card(Rank::Seven, Suit::Diamonds)),
+            (Seat(3), card(Rank::Four, Suit::Clubs)),
+        ];
+        v.taken_points = [0, 10, 1, 0];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Diamonds)))
+        );
+        // Control: no point is outstanding — the queen and every
+        // heart have been seen — so seat 3 can shed only a
+        // non-point card onto the threat and the nine ducks under
+        // as usual.
+        v.taken_points = [0, 10, 0, 0];
+        v.played.push((Seat(3), QUEEN_OF_SPADES));
+        for rank in Rank::ALL {
+            v.played.push((Seat(3), card(rank, Suit::Hearts)));
+        }
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Diamonds)))
+        );
+        // Control: the jack and king of diamonds have been seen,
+        // so the threat behind cannot overtake the ten at all —
+        // seat 3's shed lands on seat 4 either way and the nine
+        // ducks under as usual.
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Diamonds)),
+            (Seat(1), card(Rank::Six, Suit::Diamonds)),
+            (Seat(2), card(Rank::Seven, Suit::Diamonds)),
+            (Seat(3), card(Rank::Four, Suit::Clubs)),
+            (Seat(4), card(Rank::Two, Suit::Hearts)),
+            (Seat(1), card(Rank::Jack, Suit::Diamonds)),
+            (Seat(2), card(Rank::Three, Suit::Hearts)),
+            (Seat(3), card(Rank::King, Suit::Diamonds)),
+        ];
+        v.hand = vec![
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::Ace, Suit::Diamonds),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Diamonds)))
+        );
+        // No guaranteed winner held: the ace of diamonds is
+        // unseen, so the threat could overtake the king just as
+        // it could overtake the ten, and seat 3's shed would land
+        // on the threat either way. The gamble ranks below
+        // ducking, so the two ducks under and the king is kept.
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Diamonds)),
+            (Seat(1), card(Rank::Six, Suit::Diamonds)),
+            (Seat(2), card(Rank::Seven, Suit::Diamonds)),
+            (Seat(3), card(Rank::Four, Suit::Clubs)),
+        ];
+        v.hand = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Queen, Suit::Diamonds),
+            card(Rank::King, Suit::Diamonds),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Diamonds)))
         );
     }
 
