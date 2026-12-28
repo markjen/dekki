@@ -73,11 +73,14 @@
 //!   the void seat would shed the queen or a heart onto a trick this
 //!   seat wins for certain — except against a moon threat once the
 //!   queen is no longer out, when that shed can only be a heart and
-//!   stops the shot. Nor does it lead any suit every other
+//!   stops the shot, or while she is still out when the led suit
+//!   is not spades and every non-threat void seat is also known
+//!   void in spades, so no discarder can hold her and followers
+//!   must follow suit. Nor does it lead any suit every other
 //!   seat is known void in while points are outstanding: nobody can
 //!   follow, so even a low card wins the trick for certain and all
 //!   three void seats shed points onto it — except against a moon
-//!   threat once the queen is no longer out, when the void seats
+//!   threat in those same queen-safe cases, when the void seats
 //!   can shed only hearts and that shed stops the shot.
 //! - **The moon:** when one opponent has taken every point so far and
 //!   the total is large enough to matter, the strategy stops feeding
@@ -95,11 +98,16 @@
 //!   guaranteed master in a side suit or spades into a known void
 //!   held by a non-threat seat once the queen is no longer out, so
 //!   that void seat can shed only a heart onto a trick this seat
-//!   wins for certain, or leading any card — a heart included — in
-//!   a suit every other seat is known void in once the queen is no
-//!   longer out, which wins for certain by voids rather than by
-//!   rank and lets a non-threat void seat shed only a heart onto
-//!   it, winning a point trick
+//!   wins for certain — or, while she is still out, a guaranteed
+//!   master in a side suit into such a void when every non-threat
+//!   void seat is also known void in spades and so cannot shed
+//!   her, followers having to follow suit (a master spade stays
+//!   excluded then, since a follower holding her could drop her
+//!   on the certain winner) — or leading any card — a heart
+//!   included — in a suit every other seat is known void in in
+//!   those same queen-safe cases, which wins for certain by voids
+//!   rather than by rank and lets a non-threat void seat shed only
+//!   a heart onto it, winning a point trick
 //!   with its highest card when the threat behind could otherwise
 //!   overtake a duck or a low winner — or with its lowest guaranteed
 //!   winner, every higher card seen or held, when the threat cannot
@@ -1033,7 +1041,15 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
     // into a known void held by a non-threat seat wins the trick
     // for certain, and that void seat can shed only a heart onto
     // it, taking a point that stops the shot instead of letting
-    // it continue on a point-free low lead. A void held only by
+    // it continue on a point-free low lead. The same inversion
+    // holds while she is still out when the led suit is not
+    // spades and every non-threat seat known void in it is also
+    // known void in spades: no discarder can hold her, followers
+    // must follow suit, and the threat sheds no point onto
+    // another seat's trick, so the only point that can land on
+    // the certain winner is a heart. A master spade lead stays
+    // excluded while she is out, because a follower holding her
+    // could drop her on the certain winner. A void held only by
     // the threat earns nothing: the threat sheds no point onto
     // another seat's trick. With no unseen heart left there is
     // no point to collect, so the guards stand. The floor band
@@ -1048,8 +1064,8 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
     // A suit every other seat is known void in needs no master:
     // nobody can follow, so any card led in it wins the trick for
     // certain by voids rather than by rank, and both non-threat
-    // void seats can shed only a heart onto it once the queen is
-    // gone. That lead earns the same floor in a side suit or
+    // void seats can shed only a heart onto it in the queen-safe
+    // cases above. That lead earns the same floor in a side suit or
     // spades, and the all-void guard below stands down for it.
     // In hearts the led card's own point is certain as well, so
     // its floor band (326-338) sits above the hopeful shed; the
@@ -1059,16 +1075,27 @@ fn lead_score(view: &SeatView, card: Card, shooting: bool, threat: Option<Seat>)
     let all_void = (1..=4)
         .map(Seat)
         .all(|seat| seat == view.seat || voids.contains(&seat));
+    let spade_voids = view.known_voids(Suit::Spades);
+    let unseen_heart = Rank::ALL.iter().any(|rank| {
+        let heart = Card::new(*rank, Suit::Hearts);
+        !view.seen(heart) && !view.hand.contains(&heart)
+    });
     let stop_moon_void_lead = card != QUEEN_OF_SPADES
-        && points_outstanding
-        && !view.queen_out()
+        && unseen_heart
         && threat.is_some_and(|threat_seat| {
-            all_void
-                || (card.suit() != Suit::Hearts
-                    && master
+            let queen_cannot_be_shed = !view.queen_out()
+                || (card.suit() != Suit::Spades
                     && voids
                         .iter()
-                        .any(|seat| *seat != threat_seat && *seat != view.seat))
+                        .filter(|seat| **seat != threat_seat && **seat != view.seat)
+                        .all(|seat| spade_voids.contains(seat)));
+            queen_cannot_be_shed
+                && (all_void
+                    || (card.suit() != Suit::Hearts
+                        && master
+                        && voids
+                            .iter()
+                            .any(|seat| *seat != threat_seat && *seat != view.seat)))
         });
     if stop_moon_void_lead {
         let floor = if card.suit() == Suit::Hearts {
@@ -3375,6 +3402,151 @@ mod tests {
             (Seat(1), card(Rank::Four, Suit::Spades)),
         ];
         let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+    }
+
+    #[test]
+    fn lead_into_a_void_that_cannot_shed_the_queen_to_stop_a_moon_threat() {
+        // Seat 2 has taken every point so far (10) and the queen
+        // of spades is still out. Seat 3 is known void in clubs —
+        // it shed a diamond on a club trick — but it is also
+        // known void in spades, shedding a diamond on a spade
+        // trick, so it cannot hold the queen. The ace of clubs
+        // is a guaranteed master, so leading it wins the trick
+        // for certain; followers must follow clubs and seat 3
+        // can shed only a heart onto it, stopping the shot
+        // instead of letting it continue on the point-free low
+        // diamond lead.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Diamonds),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.played = vec![
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Eight, Suit::Clubs)),
+            (Seat(3), card(Rank::Two, Suit::Diamonds)),
+            (Seat(4), card(Rank::Five, Suit::Spades)),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Seven, Suit::Spades)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+        // Control: without the spade-void evidence seat 3 could
+        // hold the queen and shed her onto the certain winner,
+        // so the low diamond leads instead.
+        v.played.truncate(4);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // Control: seat 4 is also known void in clubs but not in
+        // spades, so it could shed the queen even though seat 3
+        // cannot; the low diamond still leads.
+        v.played = vec![
+            (Seat(1), card(Rank::Five, Suit::Clubs)),
+            (Seat(2), card(Rank::Eight, Suit::Clubs)),
+            (Seat(3), card(Rank::Two, Suit::Diamonds)),
+            (Seat(4), card(Rank::Six, Suit::Diamonds)),
+            (Seat(4), card(Rank::Five, Suit::Spades)),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Seven, Suit::Spades)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // Control: no moon threat, so the master-into-a-void
+        // guard stands and the low diamond leads as usual.
+        v.played = vec![
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Eight, Suit::Clubs)),
+            (Seat(3), card(Rank::Two, Suit::Diamonds)),
+            (Seat(4), card(Rank::Five, Suit::Spades)),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Seven, Suit::Spades)),
+            (Seat(3), card(Rank::Three, Suit::Diamonds)),
+        ];
+        v.taken_points = [0, 10, 1, 0];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // Control: a master spade stays excluded while the
+        // queen is out — seat 3 is known void in spades, but a
+        // follower holding the queen could drop her on the ace,
+        // so the low diamond leads instead.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Diamonds),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.played = vec![
+            (Seat(4), card(Rank::Five, Suit::Spades)),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Seven, Suit::Spades)),
+            (Seat(3), card(Rank::Two, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // The same extension in an all-void suit: every other
+        // seat is known void in clubs and both non-threat seats
+        // are also known void in spades, so the two of clubs
+        // wins for certain by voids and neither non-threat seat
+        // can shed the queen onto it while she is still out.
+        let mut v = view(vec![
+            card(Rank::Two, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Diamonds),
+        ]);
+        v.taken_points = [0, 10, 0, 0];
+        v.played = vec![
+            (Seat(1), card(Rank::Five, Suit::Clubs)),
+            (Seat(2), card(Rank::Five, Suit::Diamonds)),
+            (Seat(3), card(Rank::Six, Suit::Diamonds)),
+            (Seat(4), card(Rank::Seven, Suit::Diamonds)),
+            (Seat(1), card(Rank::Five, Suit::Spades)),
+            (Seat(2), card(Rank::Six, Suit::Spades)),
+            (Seat(3), card(Rank::Eight, Suit::Diamonds)),
+            (Seat(4), card(Rank::Nine, Suit::Diamonds)),
+        ];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Clubs)))
+        );
+        // Control: seat 4 followed spades, so it could hold the
+        // queen and shed her onto the all-void lead; the low
+        // diamond leads instead.
+        v.played[7] = (Seat(4), card(Rank::Seven, Suit::Spades));
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
+        );
+        // Control: every heart has been seen, so no void seat
+        // has a point left to shed even though the queen is
+        // still out; the low diamond leads.
+        v.played[7] = (Seat(4), card(Rank::Nine, Suit::Diamonds));
+        v.played.extend(
+            Rank::ALL
+                .iter()
+                .map(|rank| (Seat(2), card(*rank, Suit::Hearts))),
+        );
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Three, Suit::Diamonds)))
