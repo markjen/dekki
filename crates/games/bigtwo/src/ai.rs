@@ -152,8 +152,12 @@
 //!   and leaves exactly four combinations spends 2s early next,
 //!   behind the beatable three-combination tier: the lead is
 //!   guaranteed back for a five-turn plan, where a beatable follow
-//!   leaving four combinations may never win it. A beatable pair
-//!   of 2s, or an unbeatable follow leaving five or more
+//!   leaving four combinations may never win it. A follow that
+//!   cannot be beaten and leaves exactly five combinations spends
+//!   2s early next, behind the beatable four-combination tier: the
+//!   lead is guaranteed back for a six-turn plan, where a beatable
+//!   follow leaving five combinations may never win it. A beatable
+//!   pair of 2s, or an unbeatable follow leaving six or more
 //!   combinations, still holds back early.
 //! - **Endgame:** always go out when possible. When an opponent is about
 //!   to go out, play the strongest legal beat, and avoid leading a
@@ -911,7 +915,7 @@ fn best_follow<'a>(
     // and the three combinations left behind are a four-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving five or more
+    // neither does an unbeatable follow leaving six or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one,
     // unbeatable-two and beatable one- and two-combination cases
@@ -956,7 +960,7 @@ fn best_follow<'a>(
     // and the four combinations left behind are a five-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving five or more
+    // neither does an unbeatable follow leaving six or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one,
     // unbeatable-two, unbeatable-three and beatable one-, two- and
@@ -989,6 +993,26 @@ fn best_follow<'a>(
     {
         return Some(setup);
     }
+    // An unbeatable follow that leaves exactly five combinations
+    // spends 2s early too, behind the beatable four-combination
+    // tier above and ahead of the beatable five-combination tier
+    // below: nobody can beat it, so the lead is guaranteed back
+    // and the five combinations left behind are a six-turn plan.
+    // A beatable pair of 2s without 2♠ earns no such exception,
+    // since a pair containing it could still take the lead, and
+    // neither does an unbeatable follow leaving six or more
+    // combinations, where the guaranteed lead buys a longer plan
+    // than the 2s are worth early. The threatened, unbeatable-one
+    // to unbeatable-four and beatable one- to four-combination
+    // cases above keep precedence.
+    if let Some(setup) = plays
+        .iter()
+        .copied()
+        .filter(|cards| is_unbeatable(cards) && is_five_combinations(&remaining(&view.hand, cards)))
+        .min_by_key(|cards| strength(cards))
+    {
+        return Some(setup);
+    }
     // A beatable follow that leaves exactly five combinations
     // ranks ahead of hand cost next, mirroring the four-combination
     // tier one turn later again: with a flush, pairs of 6s and 8s,
@@ -996,7 +1020,7 @@ fn best_follow<'a>(
     // the flush, both pairs, a queen and the king costing the same
     // by rank groups as the whole hand, so the cost filter below
     // would pass on that six-turn plan. The threatened, unbeatable,
-    // one-, two-, three- and four-combination cases above keep
+    // one-, two-, three-, four- and unbeatable-five cases above keep
     // precedence (a remainder that also partitions into fewer
     // combinations is claimed by those tiers first), and the early
     // hold on 2s still applies, since a beatable follow does not
@@ -1401,8 +1425,9 @@ mod tests {
     #[test]
     fn holds_an_unbeatable_pair_early_when_it_leaves_loose_cards() {
         // The other complement: the pair cannot be beaten, but what
-        // remains is five loose cards, not one combination to go out
-        // with, so the 2s are still held back early.
+        // remains is six loose cards, not one combination to go out
+        // with (and more than the five an unbeatable follow may
+        // leave), so the 2s are still held back early.
         let pair = vec![
             card(Rank::Two, Suit::Diamonds),
             card(Rank::Two, Suit::Spades),
@@ -1414,12 +1439,13 @@ mod tests {
             card(Rank::Seven, Suit::Hearts),
             card(Rank::Nine, Suit::Spades),
             card(Rank::Jack, Suit::Diamonds),
+            card(Rank::King, Suit::Hearts),
         ]);
         let aces = vec![
             card(Rank::Ace, Suit::Diamonds),
             card(Rank::Ace, Suit::Spades),
         ];
-        let v = view(hand, aces, [7, 9, 9, 9]);
+        let v = view(hand, aces, [8, 9, 9, 9]);
         let legal = vec![Action::Play(pair), Action::Pass];
         assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
     }
@@ -1640,15 +1666,59 @@ mod tests {
     }
 
     #[test]
-    fn holds_an_unbeatable_pair_early_when_it_leaves_five_combinations() {
-        // The other complement: the pair containing 2♠ cannot be
-        // beaten, but what remains is a flush, a pair of queens, a
-        // king, an ace and a four — five combinations, a six-turn
-        // plan — so the guaranteed lead is not worth the 2s early
-        // and they are still held back.
+    fn spends_an_unbeatable_pair_early_when_it_leaves_five_combinations() {
+        // Twelve cards is early, so 2s are normally held back, but
+        // a pair of 2s containing 2♠ cannot be beaten: following a
+        // pair of jacks with it guarantees the lead back, and the
+        // flush, pair of queens, king, ace and four left behind are
+        // a six-turn plan. Following with the queens instead would
+        // leave the same five-combination shape (flush, king, ace,
+        // four and pair of 2s) but could lose the lead to a higher
+        // pair, so the unbeatable pair goes first despite spending
+        // the 2s.
         let pair = vec![
             card(Rank::Two, Suit::Diamonds),
             card(Rank::Two, Suit::Spades),
+        ];
+        let queens = vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+        ];
+        let mut hand = pair.clone();
+        hand.extend(queens.iter().copied());
+        hand.extend([
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ]);
+        let jacks = vec![
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Spades),
+        ];
+        let v = view(hand, jacks, [12, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(queens),
+            Action::Play(pair.clone()),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(pair)));
+    }
+
+    #[test]
+    fn holds_a_beatable_pair_of_twos_early_even_leaving_five_combinations() {
+        // The complement: a pair of 2s without 2♠ can still lose to
+        // a pair containing it, so the lead is not guaranteed and
+        // the early hold on 2s stands even though the flush, pair
+        // of queens, king, ace and four left behind are five
+        // combinations.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Hearts),
         ];
         let mut hand = pair.clone();
         hand.extend([
@@ -1668,6 +1738,40 @@ mod tests {
             card(Rank::Ace, Suit::Spades),
         ];
         let v = view(hand, aces, [12, 9, 9, 9]);
+        let legal = vec![Action::Play(pair), Action::Pass];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
+    }
+
+    #[test]
+    fn holds_an_unbeatable_pair_early_when_it_leaves_six_combinations() {
+        // The other complement: the pair containing 2♠ cannot be
+        // beaten, but what remains is a flush, a pair of queens, a
+        // king, an ace, a four and an eight — six combinations, a
+        // seven-turn plan — so the guaranteed lead is not worth the
+        // 2s early and they are still held back.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let mut hand = pair.clone();
+        hand.extend([
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Diamonds),
+            card(Rank::Jack, Suit::Diamonds),
+        ]);
+        let aces = vec![
+            card(Rank::Ace, Suit::Diamonds),
+            card(Rank::Ace, Suit::Spades),
+        ];
+        let v = view(hand, aces, [13, 9, 9, 9]);
         let legal = vec![Action::Play(pair), Action::Pass];
         assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
     }
