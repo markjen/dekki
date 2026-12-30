@@ -169,9 +169,13 @@
 //!   and leaves exactly eight combinations spends 2s early next,
 //!   behind the beatable seven-combination tier: the lead is
 //!   guaranteed back for a nine-turn plan, where a beatable follow
-//!   leaving eight combinations may never win it. A beatable pair
-//!   of 2s, or an unbeatable follow leaving nine or more
-//!   combinations, still holds back early.
+//!   leaving eight combinations may never win it. A follow that
+//!   cannot be beaten and leaves exactly nine combinations spends
+//!   2s early next, behind the beatable eight-combination tier:
+//!   the lead is guaranteed back for a ten-turn plan, where a
+//!   beatable follow leaving nine combinations may never win it.
+//!   A beatable pair of 2s, or an unbeatable follow leaving ten
+//!   or more combinations, still holds back early.
 //! - **Endgame:** always go out when possible. When an opponent is about
 //!   to go out, play the strongest legal beat, and avoid leading a
 //!   combination of a size any such opponent could follow to go out (a
@@ -928,7 +932,7 @@ fn best_follow<'a>(
     // and the three combinations left behind are a four-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving nine or more
+    // neither does an unbeatable follow leaving ten or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one,
     // unbeatable-two and beatable one- and two-combination cases
@@ -973,7 +977,7 @@ fn best_follow<'a>(
     // and the four combinations left behind are a five-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving nine or more
+    // neither does an unbeatable follow leaving ten or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one,
     // unbeatable-two, unbeatable-three and beatable one-, two- and
@@ -1013,7 +1017,7 @@ fn best_follow<'a>(
     // and the five combinations left behind are a six-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving nine or more
+    // neither does an unbeatable follow leaving ten or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one
     // to unbeatable-four and beatable one- to four-combination
@@ -1054,7 +1058,7 @@ fn best_follow<'a>(
     // and the six combinations left behind are a seven-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving nine or more
+    // neither does an unbeatable follow leaving ten or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one
     // to unbeatable-five and beatable one- to five-combination
@@ -1095,7 +1099,7 @@ fn best_follow<'a>(
     // and the seven combinations left behind are an eight-turn
     // plan. A beatable pair of 2s without 2♠ earns no such
     // exception, since a pair containing it could still take the
-    // lead, and neither does an unbeatable follow leaving nine
+    // lead, and neither does an unbeatable follow leaving ten
     // or more combinations, where the guaranteed lead buys a
     // longer plan than the 2s are worth early. The threatened,
     // unbeatable-one to unbeatable-six and beatable one- to
@@ -1138,7 +1142,7 @@ fn best_follow<'a>(
     // and the eight combinations left behind are a nine-turn plan.
     // A beatable pair of 2s without 2♠ earns no such exception,
     // since a pair containing it could still take the lead, and
-    // neither does an unbeatable follow leaving nine or more
+    // neither does an unbeatable follow leaving ten or more
     // combinations, where the guaranteed lead buys a longer plan
     // than the 2s are worth early. The threatened, unbeatable-one
     // to unbeatable-seven and beatable one- to seven-combination
@@ -1174,6 +1178,26 @@ fn best_follow<'a>(
     {
         return Some(setup);
     }
+    // An unbeatable follow that leaves exactly nine combinations
+    // spends 2s early too, behind the beatable eight-combination
+    // tier above and ahead of the beatable nine-combination tier
+    // below: nobody can beat it, so the lead is guaranteed back
+    // and the nine combinations left behind are a ten-turn plan.
+    // A beatable pair of 2s without 2♠ earns no such exception,
+    // since a pair containing it could still take the lead, and
+    // neither does an unbeatable follow leaving ten or more
+    // combinations, where the guaranteed lead buys a longer plan
+    // than the 2s are worth early. The threatened, unbeatable-one
+    // to unbeatable-eight and beatable one- to eight-combination
+    // cases above keep precedence.
+    if let Some(setup) = plays
+        .iter()
+        .copied()
+        .filter(|cards| is_unbeatable(cards) && is_nine_combinations(&remaining(&view.hand, cards)))
+        .min_by_key(|cards| strength(cards))
+    {
+        return Some(setup);
+    }
     // A beatable follow that leaves exactly nine combinations
     // ranks ahead of hand cost next, mirroring the eight-combination
     // tier one turn later again: with pairs of 4s and 9s, a 3, a
@@ -1182,7 +1206,7 @@ fn best_follow<'a>(
     // costing the same by rank groups as the whole hand, so the
     // cost filter below would pass on that ten-turn plan. The
     // threatened, unbeatable, one-, two-, three-, four-, five-,
-    // six-, seven- and eight-combination cases above keep
+    // six-, seven-, eight- and unbeatable-nine cases above keep
     // precedence (a remainder that also partitions into fewer
     // combinations is claimed by those tiers first), and the
     // early hold on 2s still applies, since a beatable follow
@@ -1204,7 +1228,8 @@ fn best_follow<'a>(
     // costing the same by rank groups as the whole hand, so the
     // cost filter below would pass on that eleven-turn plan. The
     // threatened, unbeatable, one-, two-, three-, four-, five-,
-    // six-, seven-, eight- and nine-combination cases above keep
+    // six-, seven-, eight-, unbeatable-nine and
+    // nine-combination cases above keep
     // precedence (a remainder that also partitions into fewer
     // combinations is claimed by those tiers first), and the
     // early hold on 2s still applies, since a beatable follow
@@ -1226,8 +1251,8 @@ fn best_follow<'a>(
     // singles costing the same by rank groups as the whole hand,
     // so the cost filter below would pass on that twelve-turn
     // plan. The threatened, unbeatable, one-, two-, three-,
-    // four-, five-, six-, seven-, eight-, nine- and
-    // ten-combination cases above keep precedence (a remainder
+    // four-, five-, six-, seven-, eight-, unbeatable-nine,
+    // nine- and ten-combination cases above keep precedence (a remainder
     // that also partitions into fewer combinations is claimed by
     // those tiers first), and the early hold on 2s still applies,
     // since a beatable follow does not guarantee the lead
@@ -2060,16 +2085,60 @@ mod tests {
     }
 
     #[test]
-    fn holds_an_unbeatable_pair_early_when_it_leaves_nine_combinations() {
-        // The other complement: the pair containing 2♠ cannot be
-        // beaten, but what remains (pairs of queens and 4s and a 7,
-        // 10, king, ace, eight, three and five) takes nine
-        // combinations at best: a ten-turn plan, so the guaranteed
-        // lead is not worth the 2s early and they are still held
-        // back.
+    fn spends_an_unbeatable_pair_early_when_it_leaves_nine_combinations() {
+        // Thirteen cards is early, so 2s are normally held back, but
+        // a pair of 2s containing 2♠ cannot be beaten: following a
+        // pair of jacks with it guarantees the lead back, and the
+        // pairs of queens and 4s and the 7, 10, king, ace, eight,
+        // three and five left behind are a ten-turn plan. Following
+        // with the queens instead would leave the same
+        // nine-combination shape (pairs of 2s and 4s and the same
+        // seven singles) but could lose the lead to a higher pair,
+        // so the unbeatable pair goes first despite spending the 2s.
         let pair = vec![
             card(Rank::Two, Suit::Diamonds),
             card(Rank::Two, Suit::Spades),
+        ];
+        let queens = vec![
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+        ];
+        let mut hand = pair.clone();
+        hand.extend(queens.iter().copied());
+        hand.extend([
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Four, Suit::Hearts),
+            card(Rank::Seven, Suit::Clubs),
+            card(Rank::Ten, Suit::Clubs),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Diamonds),
+        ]);
+        let jacks = vec![
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Spades),
+        ];
+        let v = view(hand, jacks, [13, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(queens),
+            Action::Play(pair.clone()),
+            Action::Pass,
+        ];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Play(pair)));
+    }
+
+    #[test]
+    fn holds_a_beatable_pair_of_twos_early_even_leaving_nine_combinations() {
+        // The complement: a pair of 2s without 2♠ can still lose to
+        // a pair containing it, so the lead is not guaranteed and
+        // the early hold on 2s stands even though the pairs of
+        // queens and 4s and the 7, 10, king, ace, eight, three and
+        // five left behind are nine combinations.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Hearts),
         ];
         let mut hand = pair.clone();
         hand.extend([
@@ -2084,6 +2153,41 @@ mod tests {
             card(Rank::Eight, Suit::Spades),
             card(Rank::Three, Suit::Diamonds),
             card(Rank::Five, Suit::Diamonds),
+        ]);
+        let aces = vec![
+            card(Rank::Ace, Suit::Diamonds),
+            card(Rank::Ace, Suit::Spades),
+        ];
+        let v = view(hand, aces, [13, 9, 9, 9]);
+        let legal = vec![Action::Play(pair), Action::Pass];
+        assert_eq!(choose_action(&v, &legal), Some(Action::Pass));
+    }
+
+    #[test]
+    fn holds_an_unbeatable_pair_early_when_it_leaves_ten_combinations() {
+        // The other complement: the pair containing 2♠ cannot be
+        // beaten, but what remains (a pair of queens and nine
+        // singles, with no five-card hand among them) takes ten
+        // combinations at best: an eleven-turn plan, so the
+        // guaranteed lead is not worth the 2s early and they are
+        // still held back.
+        let pair = vec![
+            card(Rank::Two, Suit::Diamonds),
+            card(Rank::Two, Suit::Spades),
+        ];
+        let mut hand = pair.clone();
+        hand.extend([
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::Queen, Suit::Spades),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Seven, Suit::Diamonds),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Ten, Suit::Diamonds),
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Eight, Suit::Spades),
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Five, Suit::Hearts),
         ]);
         let aces = vec![
             card(Rank::Ace, Suit::Diamonds),
