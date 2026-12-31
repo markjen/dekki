@@ -59,7 +59,12 @@
 //!   highest heart; below those, while points are still outstanding,
 //!   it sheds the last card of a suit to create a void ahead of a
 //!   higher card from a longer suit, so the next lead of that suit
-//!   lets this seat shed points instead of following.
+//!   lets this seat shed points instead of following. Last to act,
+//!   it does not shed the point card that carries the trick winner
+//!   to the match target while another seat stands below this one
+//!   on the scores as they stand — that shed would end the match
+//!   without this seat among the winners — and sheds a non-point
+//!   card, or the cheapest point when only points are held, instead.
 //! - **Leading** plays low from a side suit, flushes the ace and king
 //!   of spades with a low spade when holding a protected queen —
 //!   until both have been seen, when there is nothing left to flush
@@ -466,6 +471,36 @@ fn pass_score(view: &SeatView, picks: [Card; 3]) -> i32 {
     score
 }
 
+/// Whether discarding `card` onto a trick `winner` takes is the shed
+/// that carries `winner` to the match target — its match score, the
+/// points it has taken this hand, and `trick_points` already in the
+/// trick stay below the target without `card` and reach it with it —
+/// while some other seat stands strictly below this seat on the same
+/// projection, so the match would end without this seat among the
+/// winners (a tie for lowest is a shared win). The projection is the
+/// score as it stands; later tricks and a moon shot can still move it.
+fn shed_ends_match_lost(view: &SeatView, winner: Seat, trick_points: i32, card: Card) -> bool {
+    let target = i32::try_from(view.target_score).unwrap_or(i32::MAX);
+    let projected = |seat: Seat| {
+        let index = seat_index(seat);
+        view.match_scores[index] + view.taken_points[index]
+    };
+    let without = projected(winner) + trick_points;
+    let with = without + points(card);
+    if without >= target || with < target {
+        return false;
+    }
+    let mine = projected(view.seat);
+    (1..=4).map(Seat).any(|seat| {
+        seat != view.seat
+            && (if seat == winner {
+                with
+            } else {
+                projected(seat)
+            }) < mine
+    })
+}
+
 /// Score a play. Higher is better. `legal` is the full legal set, so
 /// the score can reason about the alternatives (for example whether
 /// ducking is possible at all).
@@ -600,6 +635,15 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             // points and a shed is forced, give the threat the
             // cheapest one — the highest heart, never the queen's
             // 13 — mirroring the shooting discard above.
+            return -500 - points(card) * 40 + rank_value(card);
+        }
+        if last && points(card) > 0 && shed_ends_match_lost(view, winner_seat, trick_points, card) {
+            // Last to act, the trick winner is settled: this point
+            // shed is the one that carries that seat to the match
+            // target while another seat stands below this one, so
+            // it would end the match with this seat not winning.
+            // Rank it below every non-point discard, and when only
+            // points are held shed the cheapest, as above.
             return -500 - points(card) * 40 + rank_value(card);
         }
         // Below the queen, ace/king-of-spades, and heart sheds, the
@@ -4193,6 +4237,54 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn discard_does_not_end_the_match_while_another_seat_leads() {
+        // Last to act and void in clubs, seat 1 would normally shed
+        // the queen onto seat 2's ace. Seat 2 sits on 90, so her 13
+        // points carry it to 103 and end the match — and seat 3, on
+        // 30, stands below seat 1's 50, so seat 3 would win. Seat 1
+        // sheds the diamond instead and keeps the match alive.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Two, Suit::Diamonds)]);
+        v.trick = vec![
+            (Seat(2), card(Rank::Ace, Suit::Clubs)),
+            (Seat(3), card(Rank::Five, Suit::Clubs)),
+            (Seat(4), card(Rank::Six, Suit::Clubs)),
+        ];
+        v.match_scores = [50, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Diamonds)))
+        );
+        // A heart alone keeps seat 2 under the target, so it sheds
+        // freely; only the queen is held back.
+        v.hand = vec![QUEEN_OF_SPADES, card(Rank::Ace, Suit::Hearts)];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn discard_ends_the_match_when_this_seat_would_win() {
+        // The same shed with seat 1 lowest on 20: the queen carries
+        // seat 2 past the target and the match ends with seat 1 the
+        // winner, so she goes as usual.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Two, Suit::Diamonds)]);
+        v.trick = vec![
+            (Seat(2), card(Rank::Ace, Suit::Clubs)),
+            (Seat(3), card(Rank::Five, Suit::Clubs)),
+            (Seat(4), card(Rank::Six, Suit::Clubs)),
+        ];
+        v.match_scores = [20, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
