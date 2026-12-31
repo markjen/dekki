@@ -50,7 +50,12 @@
 //!   behind could still overtake is preferred over a guaranteed
 //!   one, in hope of handing the points on. Genuinely last to
 //!   act on a point-free trick, the highest winner sheds too: nobody
-//!   is behind to shed points onto it, unlike the known-void case.
+//!   is behind to shed points onto it, unlike the known-void case —
+//!   unless every seat behind is known void in the led suit and
+//!   none of those void seats can shed a point (each also known
+//!   void in spades while the queen is out, and in hearts or with
+//!   every heart seen), when winning collects no points exactly as
+//!   if last and the highest winner sheds instead of ducking.
 //!   On a point-free trick with a seat still to act known void in
 //!   the led suit that could actually shed a point, it likewise
 //!   does not win with a guaranteed master when an overtakable
@@ -929,6 +934,20 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // points. This is stricter than effectively last: a seat
         // behind known void in the led suit cannot overtake, but it
         // can still shed the queen or a heart onto a winning card.
+        return 600 + rank_value(card) * 10;
+    }
+    if effectively_last && !void_can_shed_point {
+        // Effectively last on a point-free trick, and no seat behind
+        // can shed a point: every seat still to act is known void
+        // in the led suit, so nobody can overtake, and each such
+        // void seat is also known void in spades while the queen is
+        // out and in hearts (or every heart is seen), so its shed
+        // can only be a non-point card. Winning collects no points,
+        // exactly as if genuinely last, so shed the highest winner
+        // instead of ducking and keeping it for a later trick that
+        // may carry points. The ace or king of spades sheds too:
+        // the queen cannot be behind a spade void. A void seat that
+        // could shed the queen or a heart keeps the duck, as above.
         return 600 + rank_value(card) * 10;
     }
     // Winning a point-free trick: shed the highest card of the suit
@@ -2279,6 +2298,108 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn effectively_last_on_a_point_free_trick_sheds_the_highest_winner_when_the_void_cannot_shed_a_point()
+     {
+        // Seat 3 led the queen of clubs, seat 4 followed low, and
+        // seat 2, still to act behind this seat, is known void in
+        // clubs, spades, and hearts: it shed a diamond on each lead.
+        // Nobody behind can overtake, and seat 2 can hold neither
+        // the queen of spades nor a heart, so its shed onto a
+        // winning king of clubs can only be a non-point card. Shed
+        // the king, as if last to act, instead of ducking with the
+        // nine and keeping a card that may have to win a later
+        // trick carrying points.
+        let club_void = vec![
+            (Seat(3), card(Rank::Three, Suit::Clubs)),
+            (Seat(4), card(Rank::Four, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+        ];
+        let spade_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), card(Rank::Three, Suit::Spades)),
+            (Seat(1), card(Rank::Four, Suit::Spades)),
+            (Seat(2), card(Rank::Five, Suit::Diamonds)),
+        ];
+        let heart_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Hearts)),
+            (Seat(4), card(Rank::Three, Suit::Hearts)),
+            (Seat(1), card(Rank::Four, Suit::Hearts)),
+            (Seat(2), card(Rank::Six, Suit::Diamonds)),
+        ];
+        let mut v = view(vec![
+            card(Rank::King, Suit::Clubs),
+            card(Rank::Nine, Suit::Clubs),
+            card(Rank::Three, Suit::Diamonds),
+        ]);
+        v.trick = vec![
+            (Seat(3), card(Rank::Queen, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Clubs)),
+        ];
+        v.played = [club_void.clone(), spade_void.clone(), heart_void.clone()].concat();
+        let legal = plays(&[card(Rank::King, Suit::Clubs), card(Rank::Nine, Suit::Clubs)]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::King, Suit::Clubs)))
+        );
+        // Control: seat 2 is not known void in spades, so it could
+        // hold the queen and shed her onto the king; duck with the
+        // nine as before.
+        v.played = [club_void.clone(), heart_void.clone()].concat();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+        // Control: seat 2 is not known void in hearts, so it could
+        // hold and shed an unseen heart even though it cannot hold
+        // the queen; duck with the nine as before.
+        v.played = [club_void.clone(), spade_void.clone()].concat();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+        // Control: seat 2 is not known void in clubs, so this seat
+        // is not effectively last and a seat behind could still
+        // overtake; duck with the nine as before.
+        v.played = [spade_void.clone(), heart_void.clone()].concat();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Clubs)))
+        );
+
+        // The same for the ace of spades while the queen is out:
+        // seat 2 behind is known void in spades, so the queen
+        // cannot be behind, and known void in hearts, so it cannot
+        // shed a heart onto the ace either. Shed the ace instead
+        // of ducking with the nine under the jack.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Three, Suit::Diamonds),
+        ]);
+        v.trick = vec![
+            (Seat(3), card(Rank::Jack, Suit::Spades)),
+            (Seat(4), card(Rank::Five, Suit::Spades)),
+        ];
+        v.played = [spade_void.clone(), heart_void].concat();
+        let legal = plays(&[
+            card(Rank::Ace, Suit::Spades),
+            card(Rank::Nine, Suit::Spades),
+        ]);
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Spades)))
+        );
+        // Control: seat 2 is not known void in hearts, so it could
+        // shed a heart onto the ace; duck with the nine as before.
+        v.played = spade_void;
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Nine, Suit::Spades)))
         );
     }
 
