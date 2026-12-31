@@ -33,7 +33,10 @@
 //!   hearts without a hand-written rule per case.
 //! - **Following** ducks under the current trick winner with the
 //!   highest card that still loses, drops the queen only on the ace or
-//!   king of spades, and sheds high cards on tricks that carry no
+//!   king of spades — and, last to act, not when her points are what
+//!   carry that winner to the match target while another seat stands
+//!   below this one, mirroring the discard below — and sheds high
+//!   cards on tricks that carry no
 //!   points. When every seat still to act is known void in the led
 //!   suit, nobody behind can overtake, so a winning card is played as
 //!   if last to act: the highest winner sheds on a point trick the
@@ -685,6 +688,14 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // to a moon threat's trick, including one it could overtake
         // from behind (the king winning with the ace still unseen).
         if threat == Some(winner_seat) || threat_can_overtake {
+            return -1000;
+        }
+        // Last to act under the ace or king, the winner is settled:
+        // when her 13 points are what carry that seat to the match
+        // target while another seat stands below this one, dropping
+        // her ends the match without this seat among the winners,
+        // so duck with another spade instead, as the discard does.
+        if last && shed_ends_match_lost(view, winner_seat, trick_points, card) {
             return -1000;
         }
         return if rank_value(winner_card) > rank_value(card) {
@@ -4282,6 +4293,34 @@ mod tests {
         ];
         v.match_scores = [20, 90, 30, 60];
         let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn follow_does_not_drop_the_queen_to_end_the_match_while_another_seat_leads() {
+        // Last to act under seat 2's ace of spades, seat 1 would
+        // normally drop the queen on it. Seat 2 sits on 90, so her
+        // 13 points carry it to 103 and end the match — and seat 3,
+        // on 30, stands below seat 1's 50, so seat 3 would win.
+        // Seat 1 ducks with the four instead.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Four, Suit::Spades)]);
+        v.trick = vec![
+            (Seat(2), card(Rank::Ace, Suit::Spades)),
+            (Seat(3), card(Rank::Five, Suit::Spades)),
+            (Seat(4), card(Rank::Six, Suit::Spades)),
+        ];
+        v.match_scores = [50, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Four, Suit::Spades)))
+        );
+        // With seat 1 lowest the match ends in its favour, so she
+        // drops as usual.
+        v.match_scores = [20, 90, 30, 60];
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
