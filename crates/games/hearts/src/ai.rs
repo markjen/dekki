@@ -33,9 +33,11 @@
 //!   hearts without a hand-written rule per case.
 //! - **Following** ducks under the current trick winner with the
 //!   highest card that still loses, drops the queen only on the ace or
-//!   king of spades — and, last to act, not when her points are what
-//!   carry that winner to the match target while another seat stands
-//!   below this one, mirroring the discard below — and sheds high
+//!   king of spades — and, when that winner is settled (last to act,
+//!   every seat behind known void in spades, or the ace itself
+//!   winning), not when her points are what carry that winner to the
+//!   match target while another seat stands below this one,
+//!   mirroring the discard below — and sheds high
 //!   cards on tricks that carry no
 //!   points. When every seat still to act is known void in the led
 //!   suit, nobody behind can overtake, so a winning card is played as
@@ -62,8 +64,11 @@
 //!   highest heart; below those, while points are still outstanding,
 //!   it sheds the last card of a suit to create a void ahead of a
 //!   higher card from a longer suit, so the next lead of that suit
-//!   lets this seat shed points instead of following. Last to act,
-//!   it does not shed the point card that carries the trick winner
+//!   lets this seat shed points instead of following. When the
+//!   trick winner is settled — last to act, every seat behind known
+//!   void in the led suit, or the winning card guaranteed to hold
+//!   because every higher card of its suit is seen or held — it
+//!   does not shed the point card that carries that winner
 //!   to the match target while another seat stands below this one
 //!   on the scores as they stand — that shed would end the match
 //!   without this seat among the winners — and sheds a non-point
@@ -545,6 +550,20 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
                     .any(|(played_seat, _)| *played_seat == seat)
                 || known_voids.contains(&seat)
         });
+    // The trick winner is settled when nobody behind can overtake
+    // it: effectively last, or every higher card of the led suit is
+    // already seen or in this hand, so the winning card is
+    // guaranteed to hold. Points shed onto a settled winner land
+    // on that seat for certain, exactly as if this seat were last
+    // to act.
+    let winner_settled = effectively_last
+        || Rank::ALL
+            .iter()
+            .filter(|rank| **rank > winner_card.rank())
+            .all(|rank| {
+                let higher = Card::new(*rank, led);
+                view.seen(higher) || view.hand.contains(&higher)
+            });
     let following = card.suit() == led;
     // Points shed now feed the moon threat not only when it is
     // winning as the trick stands, but also when it is still to act
@@ -640,8 +659,11 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             // 13 — mirroring the shooting discard above.
             return -500 - points(card) * 40 + rank_value(card);
         }
-        if last && points(card) > 0 && shed_ends_match_lost(view, winner_seat, trick_points, card) {
-            // Last to act, the trick winner is settled: this point
+        if winner_settled
+            && points(card) > 0
+            && shed_ends_match_lost(view, winner_seat, trick_points, card)
+        {
+            // The trick winner is settled: this point
             // shed is the one that carries that seat to the match
             // target while another seat stands below this one, so
             // it would end the match with this seat not winning.
@@ -690,12 +712,14 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         if threat == Some(winner_seat) || threat_can_overtake {
             return -1000;
         }
-        // Last to act under the ace or king, the winner is settled:
-        // when her 13 points are what carry that seat to the match
-        // target while another seat stands below this one, dropping
-        // her ends the match without this seat among the winners,
-        // so duck with another spade instead, as the discard does.
-        if last && shed_ends_match_lost(view, winner_seat, trick_points, card) {
+        // Under the ace or king with the winner settled — last to
+        // act, every seat behind known void in spades, or the ace
+        // itself winning — when her 13 points are what carry that
+        // seat to the match target while another seat stands below
+        // this one, dropping her ends the match without this seat
+        // among the winners, so duck with another spade instead, as
+        // the discard does.
+        if winner_settled && shed_ends_match_lost(view, winner_seat, trick_points, card) {
             return -1000;
         }
         return if rank_value(winner_card) > rank_value(card) {
@@ -4324,6 +4348,99 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(QUEEN_OF_SPADES))
+        );
+    }
+
+    #[test]
+    fn discard_does_not_end_the_match_when_the_winner_is_settled() {
+        // Seat 2 led the ace of clubs with seats 3 and 4 still to
+        // act behind this seat, but nobody can overtake an ace, so
+        // the winner is settled exactly as if this seat were last:
+        // shedding the queen carries seat 2 from 90 to 103 and ends
+        // the match with seat 3, on 30, below seat 1's 50. Seat 1
+        // sheds the diamond instead.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Two, Suit::Diamonds)]);
+        v.trick = vec![(Seat(2), card(Rank::Ace, Suit::Clubs))];
+        v.match_scores = [50, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Diamonds)))
+        );
+        // Control: the king led with the ace unseen — a seat behind
+        // could still overtake and collect the queen instead, so
+        // she sheds as usual.
+        v.trick = vec![(Seat(2), card(Rank::King, Suit::Clubs))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Effectively last settles the winner too: seat 4's king is
+        // winning, the ace is unseen (seat 3, already played, could
+        // hold it), but seat 2, the only seat still to act, is
+        // known void in clubs and cannot overtake. Shedding the
+        // queen carries seat 4 from 90 past the target with seat 2,
+        // on 30, below seat 1, so the diamond goes instead.
+        v.trick = vec![
+            (Seat(3), card(Rank::Five, Suit::Clubs)),
+            (Seat(4), card(Rank::King, Suit::Clubs)),
+        ];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Clubs)),
+            (Seat(1), card(Rank::Six, Suit::Clubs)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+            (Seat(3), card(Rank::Seven, Suit::Clubs)),
+        ];
+        v.match_scores = [50, 30, 60, 90];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Diamonds)))
+        );
+    }
+
+    #[test]
+    fn follow_does_not_drop_the_queen_when_the_winner_is_settled() {
+        // Seat 2 led the ace of spades with seats 3 and 4 still to
+        // act, but nobody can overtake an ace, so the winner is
+        // settled: dropping the queen carries seat 2 from 90 to
+        // 103 and ends the match with seat 3 below seat 1. Seat 1
+        // ducks with the four instead.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Four, Suit::Spades)]);
+        v.trick = vec![(Seat(2), card(Rank::Ace, Suit::Spades))];
+        v.match_scores = [50, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Four, Suit::Spades)))
+        );
+        // Control: the king led with the ace unseen — a seat behind
+        // could still overtake and collect her instead, so she
+        // drops as usual.
+        v.trick = vec![(Seat(2), card(Rank::King, Suit::Spades))];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Effectively last settles the winner too: seat 4's king is
+        // winning, the ace is unseen (seat 3, already played, could
+        // hold it), but seat 2, the only seat still to act, is
+        // known void in spades and cannot overtake. Dropping the
+        // queen carries seat 4 from 90 past the target with seat 2
+        // below seat 1, so seat 1 ducks with the four.
+        v.trick = vec![
+            (Seat(3), card(Rank::Five, Suit::Spades)),
+            (Seat(4), card(Rank::King, Suit::Spades)),
+        ];
+        v.played = vec![
+            (Seat(4), card(Rank::Two, Suit::Spades)),
+            (Seat(1), card(Rank::Six, Suit::Spades)),
+            (Seat(2), card(Rank::Four, Suit::Diamonds)),
+            (Seat(3), card(Rank::Seven, Suit::Spades)),
+        ];
+        v.match_scores = [50, 30, 60, 90];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Four, Suit::Spades)))
         );
     }
 
