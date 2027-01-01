@@ -149,6 +149,7 @@ jobs:
             # version, and adding one per deploy accumulated 85
             # versions per secret in staging. Compare canonicalized
             # JSON so formatting/key order do not count as changes.
+            local canonical current
             canonical=$(echo "$jwks" | jq -cS .)
             current=$(gcloud secrets versions access latest --secret "$secret" --project "${{ env.STAGING_PROJECT }}" 2>/dev/null | jq -cS . || true)
             if [[ "$canonical" == "$current" ]]; then

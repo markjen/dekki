@@ -34,8 +34,8 @@
 # JWKS containers itself before planning (step below), as the
 # sandbox apply identity, which holds secretmanager.admin in the
 # bootstrap root. That makes the first sandbox apply
-# self-contained for JWKS; every later sandbox apply also writes a
-# fresh version, so key rotation rides along with applies.
+# self-contained for JWKS; later sandbox applies add a version only
+# when Google's keys changed (#1748), so rotation rides along.
 #
 # The plan file is kept one day and is never printed to the log:
 # plan artifacts can carry sensitive values.
@@ -162,6 +162,7 @@ jobs:
             # version, and adding one per deploy accumulated 85
             # versions per secret in staging. Compare canonicalized
             # JSON so formatting/key order do not count as changes.
+            local canonical current
             canonical=$(echo "$jwks" | jq -cS .)
             current=$(gcloud secrets versions access latest --secret "$secret" --project "$PROJECT_ID" 2>/dev/null | jq -cS . || true)
             if [[ "$canonical" == "$current" ]]; then
