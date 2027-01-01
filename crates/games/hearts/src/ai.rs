@@ -163,10 +163,14 @@
 //!   including shedding a low non-point card when void in the led
 //!   suit, and ducking with a low spade under the ace or king,
 //!   rather than feeding the queen to a point-free trick winner
-//!   and ending its own shot; when it cannot beat the winner of a
-//!   point-free trick it ducks with its lowest follower rather
-//!   than shedding its highest loser, keeping that card to win a
-//!   later trick in the suit; following suit, it wins with the
+//!   and ending its own shot, and not dumping her onto a settled
+//!   point-trick winner when her points would carry that seat to
+//!   the match target while another seat stands below this one,
+//!   mirroring the non-shooting discard; when it cannot beat the
+//!   winner of a point-free trick it ducks with its lowest
+//!   follower rather than shedding its highest loser, keeping
+//!   that card to win a later trick in the suit; following
+//!   suit, it wins with the
 //!   lowest card that is guaranteed to hold — nobody behind can
 //!   overtake it, or every higher card of the suit is seen or held
 //!   — preserving its masters for later tricks, and only gambles
@@ -615,6 +619,23 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
             // not, and ducking is no use to a seat trying to take
             // every point.
             return -rank_value(card);
+        }
+        if !following
+            && trick_points > 0
+            && winner_settled
+            && points(card) > 0
+            && shed_ends_match_lost(view, winner_seat, trick_points, card)
+        {
+            // A discard onto a point trick would normally dump the
+            // queen on its winner below, the shot being dead either
+            // way. But when the winner is settled and her points are
+            // what carry that seat to the match target while another
+            // seat stands below this one, dumping her ends the match
+            // without this seat among the winners, so rank the shed
+            // below every non-point discard and give only the
+            // cheapest point when nothing else is held, mirroring
+            // the non-shooting discard.
+            return -500 - points(card) * 40 + rank_value(card);
         }
         // Take every trick, and take points when offered. A discard
         // onto a trick that already carries points dumps the queen
@@ -4562,6 +4583,47 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Four, Suit::Spades)))
+        );
+    }
+
+    #[test]
+    fn shooting_discard_does_not_end_the_match_while_another_seat_leads() {
+        // This seat has taken every point so far (10) and is
+        // shooting, but it is void in clubs and seat 2's ace is
+        // winning a trick that already carries a heart, so the shot
+        // is dead either way and the queen would normally be dumped
+        // on the settled winner. Seat 2 sits on 90, so her 13 points
+        // carry it past the target and end the match — and seat 3,
+        // on 30, stands below seat 1's projected 60, so seat 3 would
+        // win. Seat 1 sheds the diamond instead.
+        let mut v = view(vec![QUEEN_OF_SPADES, card(Rank::Two, Suit::Diamonds)]);
+        v.taken_points = [10, 0, 0, 0];
+        v.trick = vec![
+            (Seat(2), card(Rank::Ace, Suit::Clubs)),
+            (Seat(3), card(Rank::Queen, Suit::Hearts)),
+        ];
+        v.match_scores = [50, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Two, Suit::Diamonds)))
+        );
+        // Holding only points, the cheapest point goes: a heart
+        // alone keeps seat 2 under the target.
+        v.hand = vec![QUEEN_OF_SPADES, card(Rank::Ace, Suit::Hearts)];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
+        );
+        // Control: with seat 1 tied lowest the match ends in its
+        // favour, so the queen is dumped as usual.
+        v.hand = vec![QUEEN_OF_SPADES, card(Rank::Two, Suit::Diamonds)];
+        v.match_scores = [20, 90, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
