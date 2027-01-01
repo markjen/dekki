@@ -819,10 +819,26 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // winner when collecting them keeps this seat below the
         // target, or ends the match with this seat lowest; when
         // collecting would end the match lost too, the duck
-        // stands. Genuinely last only: with a seat still to act
-        // behind, a winning heart could collect a shed queen or
-        // heart on top of the trick as it stands.
-        if last
+        // stands. The same holds effectively last — every seat
+        // behind known void in hearts, so nobody can overtake —
+        // when no seat behind can shed a point either (each also
+        // known void in spades while the queen is out; a heart
+        // void cannot shed a heart): a winning heart then
+        // collects exactly the trick as it stands, as if
+        // genuinely last. A seat behind that could shed the
+        // queen onto the winner keeps the duck, since the
+        // collection would no longer be exact.
+        let spade_voids = view.known_voids(Suit::Spades);
+        let behind_cannot_shed_point = (1..=4).map(Seat).all(|seat| {
+            seat == view.seat
+                || view
+                    .trick
+                    .iter()
+                    .any(|(played_seat, _)| *played_seat == seat)
+                || !(view.queen_out() && !spade_voids.contains(&seat))
+        });
+        if effectively_last
+            && behind_cannot_shed_point
             && led == Suit::Hearts
             && shed_ends_match_lost(view, winner_seat, trick_points, card)
         {
@@ -4753,6 +4769,65 @@ mod tests {
         // on 97 collects four points and reaches 101 with seat 3
         // below it — so the duck stands.
         v.match_scores = [97, 96, 30, 60];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn effectively_last_follow_does_not_duck_a_heart_to_end_the_match_while_another_seat_leads() {
+        // Seat 3's king of hearts is winning a two-heart trick and
+        // seat 2, still to act behind this seat, is known void in
+        // hearts and spades: it shed a diamond on each lead. Nobody
+        // behind can overtake, and seat 2 can hold neither a heart
+        // nor the queen of spades, so its shed can only be a
+        // non-point card. Ducking with the queen of hearts would
+        // carry seat 3 from 99 to the target and end the match —
+        // and seat 4, on 30, stands below seat 1's 50, so seat 4
+        // would win. Winning with the ace collects exactly the
+        // three hearts and keeps seat 1 on 53, so the ace goes,
+        // exactly as if this seat were last to act.
+        let heart_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Hearts)),
+            (Seat(4), card(Rank::Three, Suit::Hearts)),
+            (Seat(1), card(Rank::Four, Suit::Hearts)),
+            (Seat(2), card(Rank::Six, Suit::Diamonds)),
+        ];
+        let spade_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), card(Rank::Three, Suit::Spades)),
+            (Seat(1), card(Rank::Four, Suit::Spades)),
+            (Seat(2), card(Rank::Five, Suit::Diamonds)),
+        ];
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Hearts),
+            card(Rank::Queen, Suit::Hearts),
+        ]);
+        v.trick = vec![
+            (Seat(3), card(Rank::King, Suit::Hearts)),
+            (Seat(4), card(Rank::Five, Suit::Hearts)),
+        ];
+        v.played = [heart_void.clone(), spade_void.clone()].concat();
+        v.match_scores = [50, 60, 97, 30];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Hearts)))
+        );
+        // Control: seat 2 is not known void in spades, so it could
+        // shed the queen onto a winning ace and the collection is
+        // no longer exact; the duck stands as before.
+        v.played = heart_void.clone();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
+        );
+        // Control: winning would end the match lost too — seat 1
+        // on 98 collects three points and reaches 101 with seat 4
+        // below it — so the duck stands.
+        v.played = [heart_void, spade_void].concat();
+        v.match_scores = [98, 60, 97, 30];
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
