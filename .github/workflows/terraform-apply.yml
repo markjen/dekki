@@ -34,8 +34,8 @@
 # JWKS containers itself before planning (step below), as the
 # sandbox apply identity, which holds secretmanager.admin in the
 # bootstrap root. That makes the first sandbox apply
-# self-contained for JWKS; every later sandbox apply also writes a
-# fresh version, so key rotation rides along with applies.
+# self-contained for JWKS; later sandbox applies add a version only
+# when Google's keys changed (#1748), so rotation rides along.
 #
 # The plan file is kept one day and is never printed to the log:
 # plan artifacts can carry sensitive values.
@@ -157,8 +157,29 @@ jobs:
             if ! gcloud secrets describe "$secret" --project "$PROJECT_ID" >/dev/null 2>&1; then
               gcloud secrets create "$secret" --project "$PROJECT_ID" --replication-policy=automatic
             fi
-            echo "$jwks" | gcloud secrets versions add "$secret" --project "$PROJECT_ID" --data-file=-
-            echo "Wrote a new version of $secret ($(echo "$jwks" | jq -r '.keys | length') keys)"
+            # Only add a version when Google's key set actually
+            # changed (#1748): Secret Manager bills per active
+            # version, and adding one per deploy accumulated 85
+            # versions per secret in staging. Compare canonicalized
+            # JSON so formatting/key order do not count as changes.
+            local canonical current
+            canonical=$(echo "$jwks" | jq -cS .)
+            current=$(gcloud secrets versions access latest --secret "$secret" --project "$PROJECT_ID" 2>/dev/null | jq -cS . || true)
+            if [[ "$canonical" == "$current" ]]; then
+              echo "$secret unchanged ($(echo "$jwks" | jq -r '.keys | length') keys); no new version"
+            else
+              echo "$jwks" | gcloud secrets versions add "$secret" --project "$PROJECT_ID" --data-file=-
+              echo "Wrote a new version of $secret ($(echo "$jwks" | jq -r '.keys | length') keys)"
+            fi
+            # Prune to the newest two enabled versions (latest plus
+            # one fallback) so superseded key sets stop billing.
+            gcloud secrets versions list "$secret" --project "$PROJECT_ID" \
+              --filter='state=ENABLED' --sort-by='~createTime' --format='value(name)' \
+              | tail -n +3 \
+              | while read -r version; do
+                  gcloud secrets versions destroy "$version" --secret "$secret" --project "$PROJECT_ID" --quiet
+                  echo "Destroyed superseded $secret version $version"
+                done
           }
           fetch "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com" "dekki-idp-jwks"
           fetch "https://www.googleapis.com/oauth2/v3/certs" "dekki-task-jwks"

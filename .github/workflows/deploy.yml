@@ -130,8 +130,9 @@ jobs:
           # Both are public key sets — no secret material is fetched
           # from anywhere private — but they ride in Secret Manager
           # so the service reads them as env vars, never from the
-          # image or Terraform state. A new version per deploy keeps
-          # rotation to a redeploy (in-process refresh is #291).
+          # image or Terraform state. A version is added only when
+          # Google's keys change, keeping rotation to a redeploy
+          # (in-process refresh is #291) without version sprawl (#1748).
           fetch() {
             local url="$1" secret="$2"
             local jwks
@@ -143,8 +144,29 @@ jobs:
             if ! gcloud secrets describe "$secret" --project "${{ env.STAGING_PROJECT }}" >/dev/null 2>&1; then
               gcloud secrets create "$secret" --project "${{ env.STAGING_PROJECT }}" --replication-policy=automatic
             fi
-            echo "$jwks" | gcloud secrets versions add "$secret" --project "${{ env.STAGING_PROJECT }}" --data-file=-
-            echo "Wrote a new version of $secret ($(echo "$jwks" | jq -r '.keys | length') keys)"
+            # Only add a version when Google's key set actually
+            # changed (#1748): Secret Manager bills per active
+            # version, and adding one per deploy accumulated 85
+            # versions per secret in staging. Compare canonicalized
+            # JSON so formatting/key order do not count as changes.
+            local canonical current
+            canonical=$(echo "$jwks" | jq -cS .)
+            current=$(gcloud secrets versions access latest --secret "$secret" --project "${{ env.STAGING_PROJECT }}" 2>/dev/null | jq -cS . || true)
+            if [[ "$canonical" == "$current" ]]; then
+              echo "$secret unchanged ($(echo "$jwks" | jq -r '.keys | length') keys); no new version"
+            else
+              echo "$jwks" | gcloud secrets versions add "$secret" --project "${{ env.STAGING_PROJECT }}" --data-file=-
+              echo "Wrote a new version of $secret ($(echo "$jwks" | jq -r '.keys | length') keys)"
+            fi
+            # Prune to the newest two enabled versions (latest plus
+            # one fallback) so superseded key sets stop billing.
+            gcloud secrets versions list "$secret" --project "${{ env.STAGING_PROJECT }}" \
+              --filter='state=ENABLED' --sort-by='~createTime' --format='value(name)' \
+              | tail -n +3 \
+              | while read -r version; do
+                  gcloud secrets versions destroy "$version" --secret "$secret" --project "${{ env.STAGING_PROJECT }}" --quiet
+                  echo "Destroyed superseded $secret version $version"
+                done
           }
           fetch "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com" "dekki-idp-jwks"
           fetch "https://www.googleapis.com/oauth2/v3/certs" "dekki-task-jwks"

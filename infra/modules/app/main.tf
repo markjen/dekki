@@ -101,8 +101,9 @@ resource "google_artifact_registry_repository" "dekki" {
 # The timer env vars below are the service's Cloud Tasks config (#94);
 # the OIDC signing keys arrive as secret env vars (var.idp_jwks_secret
 # / var.task_jwks_secret): the deploy pipeline (#93) fetches Google's
-# certs into Secret Manager on every deploy, and the runtime identity
-# reads them as `latest` at instance start. Authentication is at the
+# certs into Secret Manager on every deploy (a new version only
+# when the keys changed, #1748); the runtime identity reads `latest`
+# at instance start. Authentication is at the
 # application layer (Identity Platform tokens), so the service is
 # publicly invocable; the runtime identity, not the caller, holds all
 # data access.
@@ -157,8 +158,9 @@ resource "google_cloud_run_v2_service" "table" {
       }
 
       # JWKS secrets (#93): the deploy workflow fetches Google's certs
-      # into these Secret Manager secrets on every deploy and writes a
-      # new version; the service reads `latest` at instance start.
+      # into these Secret Manager secrets on every deploy, writing a
+      # new version only when the keys changed (#1748); the service
+      # reads `latest` at instance start.
       # The containers are owned by the deploy workflow, not by this
       # module — Cloud Run refuses to deploy a revision referencing a
       # secret with no versions, so Terraform-owned containers would
