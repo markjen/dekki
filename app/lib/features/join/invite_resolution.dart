@@ -158,8 +158,19 @@ final class JoinedTable {
 /// screen can show the rejection on the field itself (#579). They are
 /// null for the other failures, and also when the server omits the
 /// metadata — the screen then falls back to a generic name message.
+///
+/// For [InviteFailure.unavailable], [diagnosticCode] names the step
+/// that failed — `token-refresh`, `anonymous-sign-up`, `guest-config`
+/// or `api-call` (#1750) — so the screen and the crash report can
+/// distinguish a guest sign-in failure that never reached the API
+/// from an API call that did. It is null when the step is unknown.
 final class InviteException implements Exception {
-  const InviteException(this.failure, {this.nameKind, this.nameRejection});
+  const InviteException(
+    this.failure, {
+    this.nameKind,
+    this.nameRejection,
+    this.diagnosticCode,
+  });
 
   final InviteFailure failure;
 
@@ -168,6 +179,14 @@ final class InviteException implements Exception {
 
   /// Why the server rejected it, for [InviteFailure.invalidName].
   final NameRejection? nameRejection;
+
+  /// The failing step for [InviteFailure.unavailable] (#1750).
+  final String? diagnosticCode;
+
+  @override
+  String toString() =>
+      'InviteException(failure: ${failure.name}'
+      '${diagnosticCode == null ? '' : ', diagnostic: $diagnosticCode'})';
 }
 
 /// The three invite collaborators together, for app wiring.

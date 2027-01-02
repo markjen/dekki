@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:dekki/api/gen/dekki/card/v1/common.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/history.pb.dart';
 import 'package:dekki/api/gen/dekki/card/v1/table.pb.dart';
+import 'package:dekki/api/identity_auth.dart';
 import 'package:dekki/api/table_read_sync.dart';
 import 'package:dekki/features/join/invite_resolution.dart';
 import 'package:dekki/features/join/table_service_invite_services.dart';
 import 'package:dekki/features/lobby/report_name_validation.dart';
+import 'package:dekki/features/local/pairing/secure_credential_store.dart';
 import 'package:dekki/features/table/live_table.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,6 +59,24 @@ final class FakeTokens implements TableTokenProvider {
       return sequence.removeAt(0);
     }
     return initial;
+  }
+}
+
+/// In-memory [SecureValueStore] for the real guest auth provider.
+final class MemoryStore implements SecureValueStore {
+  final values = <String, String>{};
+
+  @override
+  Future<String?> read(String key) async => values[key];
+
+  @override
+  Future<void> write(String key, String value) async {
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    values.remove(key);
   }
 }
 
@@ -285,6 +305,8 @@ void main() {
       ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
     );
     expect(error.failure, InviteFailure.unavailable);
+    // The token was fine; the API call itself failed (#1750).
+    expect(error.diagnosticCode, 'api-call');
   });
 
   test(
@@ -344,6 +366,7 @@ void main() {
       ).createTable(title: 'Test', mode: TableMode.online, displayName: 'Mark'),
     );
     expect(error.failure, InviteFailure.unavailable);
+    expect(error.diagnosticCode, 'guest-token');
     expect(calls, 0);
   });
 
@@ -687,6 +710,77 @@ void main() {
     expect(entries.single.entryId, 'entry-1');
     expect(entries.single.reason, 'Host grant');
   });
+  test(
+    'a stale guest credential self-heals on the next create (#1750)',
+    () async {
+      var apiCalls = 0;
+      final client = MockClient((request) async {
+        if (request.url.host == 'securetoken.googleapis.com') {
+          // The stored guest can never refresh (e.g. only the Secure
+          // Token host is blocked): no request reaches the API.
+          return http.Response('Service Unavailable', 503);
+        }
+        if (request.url.host == 'identitytoolkit.googleapis.com') {
+          return http.Response(
+            jsonEncode({
+              'idToken': 'id-new',
+              'refreshToken': 'rt-new',
+              'localId': 'user-2',
+              'expiresIn': '3600',
+            }),
+            200,
+          );
+        }
+        apiCalls++;
+        final response = CreateSessionResponse(
+          session: SessionView(sessionId: 'sess-1', title: 'Test'),
+          joinCode: 'ABCD-EFGH',
+        );
+        return http.Response(jsonEncode(response.toProto3Json()), 200);
+      });
+      addTearDown(client.close);
+
+      final store = MemoryStore()
+        ..values['dekki.identity.idToken'] = 'id-old'
+        ..values['dekki.identity.refreshToken'] = 'rt-old'
+        ..values['dekki.identity.expiresAtMs'] = '0';
+      final services = TableServiceInviteServices(
+        apiBaseUrl: Uri.parse('https://api.staging.dekki.games'),
+        tokens: IdentityPlatformAuth(
+          apiKey: 'api-key',
+          store: store,
+          httpClient: client,
+          log: (_) {},
+        ),
+        httpClient: client,
+      );
+
+      // First create: the token retry also fails to refresh, so the
+      // failure names the token-refresh step and the API is untouched.
+      final error = await captureInviteException(
+        () => services.createTable(
+          title: 'Test',
+          mode: TableMode.online,
+          displayName: 'Mark',
+        ),
+      );
+      expect(error.failure, InviteFailure.unavailable);
+      expect(error.diagnosticCode, 'token-refresh');
+      expect(apiCalls, 0);
+      expect(store.values['dekki.identity.idToken'], 'id-old');
+
+      // Second create: the repeated refresh failure self-heals via a
+      // fresh anonymous sign-up and the table is created.
+      final created = await services.createTable(
+        title: 'Test',
+        mode: TableMode.online,
+        displayName: 'Mark',
+      );
+      expect(created.joinCode, 'ABCD-EFGH');
+      expect(apiCalls, 1);
+      expect(store.values['dekki.identity.idToken'], 'id-new');
+    },
+  );
 }
 
 /// Run [call] and return the [InviteException] it throws.

@@ -124,6 +124,12 @@ class _CreateTablePageState extends State<CreateTablePage> {
   bool _busy = false;
   bool _failed = false;
 
+  /// Diagnostic code of the last `unavailable` failure — which step
+  /// failed (`token-refresh`, `anonymous-sign-up`, `api-call`, …,
+  /// #1750) — shown in the failure note so a screenshot identifies
+  /// the cause. Null when the failure carries no code.
+  String? _failureDiagnosticCode;
+
   /// Message for the failure note; null shows the connectivity text.
   /// A server name rejection without field metadata lands here (#579).
   String? _failureMessage;
@@ -181,6 +187,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
       _busy = true;
       _failed = false;
       _failureMessage = null;
+      _failureDiagnosticCode = null;
       _nearbyUnavailable = false;
     });
     // The button label swaps to "Creating…" and the form disables
@@ -273,6 +280,10 @@ class _CreateTablePageState extends State<CreateTablePage> {
         context: {
           'flow': 'create_session',
           'failure': error.failure.name,
+          // Which step failed (#1750): token-refresh /
+          // anonymous-sign-up never reached the service, api-call
+          // did. Null for failures with no diagnostic code.
+          'diagnostic': error.diagnosticCode,
           'mode': _mode.name,
           // Always minted before the call (#529); null only if the
           // minting ever moves, in which case the report simply
@@ -291,6 +302,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
         _busy = false;
         _failed = false;
         _failureMessage = null;
+        _failureDiagnosticCode = error.diagnosticCode;
         if (error.failure == InviteFailure.invalidName) {
           // The server rejected a name: say which one and why, on the
           // field itself, instead of the connectivity note (#579).
@@ -382,6 +394,7 @@ class _CreateTablePageState extends State<CreateTablePage> {
                           _nearbyUnavailable = false;
                           _failed = false;
                           _failureMessage = null;
+                          _failureDiagnosticCode = null;
                           _pendingRequestId = null;
                         });
                       },
@@ -433,8 +446,13 @@ class _CreateTablePageState extends State<CreateTablePage> {
                 _CreateNote(
                   message:
                       _failureMessage ??
-                      'Couldn\u2019t reach Dekki. Your table name and '
-                          'choices are saved \u2014 try again.',
+                      (_failureDiagnosticCode == null
+                          ? 'Couldn\u2019t reach Dekki. Your table name and '
+                                'choices are saved \u2014 try again.'
+                          : 'Couldn\u2019t reach Dekki '
+                                '($_failureDiagnosticCode). Your table '
+                                'name and choices are saved \u2014 try '
+                                'again.'),
                 ),
               ],
               const SizedBox(height: 16),

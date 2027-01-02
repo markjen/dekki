@@ -66,13 +66,18 @@ void main() {
     });
     addTearDown(client.close);
 
+    final logs = <String>[];
     final auth = IdentityPlatformAuth(
       apiKey: null,
       store: MemoryStore(),
       httpClient: client,
+      log: logs.add,
     );
     expect(await auth.token(refresh: false), isNull);
     expect(calls, 0);
+    expect(auth.lastFailure?.step, GuestTokenFailureStep.missingApiKey);
+    expect(auth.lastFailure?.code, 'guest-config');
+    expect(logs.single, contains('guest-config'));
   });
 
   test('signs up anonymously and caches the token', () async {
@@ -268,6 +273,10 @@ void main() {
     expect(store.values['dekki.identity.idToken'], 'id-old');
     expect(store.values['dekki.identity.refreshToken'], 'rt-old');
     expect(store.values['dekki.identity.expiresAtMs'], '0');
+    // The failing step is distinguishable (#1750).
+    expect(auth.lastFailure?.step, GuestTokenFailureStep.tokenRefresh);
+    expect(auth.lastFailure?.code, 'token-refresh');
+    expect(auth.lastFailure?.statusCode, 503);
   });
 
   test('an unrecognized refresh 400 signs up a fresh guest (#737)', () async {
@@ -527,6 +536,264 @@ void main() {
       expect(signUps, 1);
     },
   );
+
+  test(
+    'repeated transient refresh failures self-heal via sign-up (#1750)',
+    () async {
+      var signUps = 0;
+      final client = MockClient((request) async {
+        if (request.url.host == 'securetoken.googleapis.com') {
+          return http.Response('Service Unavailable', 503);
+        }
+        signUps++;
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-new',
+            'refreshToken': 'rt-new',
+            'localId': 'user-2',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      final store = MemoryStore()
+        ..values['dekki.identity.idToken'] = 'id-old'
+        ..values['dekki.identity.refreshToken'] = 'rt-old'
+        ..values['dekki.identity.expiresAtMs'] = '0';
+      final logs = <String>[];
+      final auth = IdentityPlatformAuth(
+        apiKey: 'api-key',
+        store: store,
+        httpClient: client,
+        log: logs.add,
+      );
+      // The first failures keep the guest: a blip must not replace it.
+      expect(await auth.token(refresh: false), isNull);
+      expect(await auth.token(refresh: false), isNull);
+      expect(signUps, 0);
+      expect(store.values['dekki.identity.idToken'], 'id-old');
+      expect(auth.lastFailure?.code, 'token-refresh');
+      // The third consecutive failure falls back to a fresh guest
+      // instead of answering unavailable indefinitely.
+      expect(await auth.token(refresh: false), 'id-new');
+      expect(signUps, 1);
+      expect(store.values['dekki.identity.idToken'], 'id-new');
+      expect(store.values['dekki.identity.refreshToken'], 'rt-new');
+      expect(auth.lastFailure, isNull);
+      // Failures were logged with the step, never a token or the key.
+      expect(logs, hasLength(3));
+      expect(logs.first, contains('token-refresh'));
+      expect(logs.join(' '), isNot(contains('rt-old')));
+      expect(logs.join(' '), isNot(contains('api-key')));
+    },
+  );
+
+  test('thrown refresh failures count toward self-heal (#1750)', () async {
+    var signUps = 0;
+    final client = MockClient((request) async {
+      if (request.url.host == 'securetoken.googleapis.com') {
+        throw http.ClientException('connection failed');
+      }
+      signUps++;
+      return http.Response(
+        jsonEncode({
+          'idToken': 'id-new',
+          'refreshToken': 'rt-new',
+          'localId': 'user-2',
+          'expiresIn': '3600',
+        }),
+        200,
+      );
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore()
+      ..values['dekki.identity.idToken'] = 'id-old'
+      ..values['dekki.identity.refreshToken'] = 'rt-old'
+      ..values['dekki.identity.expiresAtMs'] = '0';
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+      log: (_) {},
+    );
+    // Below the threshold the throw propagates for caller retry.
+    await expectLater(
+      auth.token(refresh: false),
+      throwsA(isA<http.ClientException>()),
+    );
+    expect(auth.lastFailure?.code, 'token-refresh');
+    expect(auth.lastFailure?.errorType, 'ClientException');
+    await expectLater(
+      auth.token(refresh: false),
+      throwsA(isA<http.ClientException>()),
+    );
+    expect(signUps, 0);
+    // The third failure heals via the reachable sign-up endpoint,
+    // e.g. when only the Secure Token host is blocked.
+    expect(await auth.token(refresh: false), 'id-new');
+    expect(signUps, 1);
+    expect(store.values['dekki.identity.idToken'], 'id-new');
+  });
+
+  test(
+    'a failed self-heal sign-up keeps the old guest and retries (#1750)',
+    () async {
+      var signUpStatus = 503;
+      final client = MockClient((request) async {
+        if (request.url.host == 'securetoken.googleapis.com') {
+          return http.Response('Service Unavailable', 503);
+        }
+        if (signUpStatus != 200) {
+          return http.Response('Service Unavailable', signUpStatus);
+        }
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-new',
+            'refreshToken': 'rt-new',
+            'localId': 'user-2',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      final store = MemoryStore()
+        ..values['dekki.identity.idToken'] = 'id-old'
+        ..values['dekki.identity.refreshToken'] = 'rt-old'
+        ..values['dekki.identity.expiresAtMs'] = '0';
+      final auth = IdentityPlatformAuth(
+        apiKey: 'api-key',
+        store: store,
+        httpClient: client,
+        log: (_) {},
+      );
+      expect(await auth.token(refresh: false), isNull);
+      expect(await auth.token(refresh: false), isNull);
+      // Third refresh failure tries to heal; the sign-up fails too,
+      // so the old guest is kept and the final step is sign-up.
+      expect(await auth.token(refresh: false), isNull);
+      expect(store.values['dekki.identity.idToken'], 'id-old');
+      expect(store.values['dekki.identity.refreshToken'], 'rt-old');
+      expect(auth.lastFailure?.step, GuestTokenFailureStep.anonymousSignUp);
+      expect(auth.lastFailure?.code, 'anonymous-sign-up');
+      expect(auth.lastFailure?.statusCode, 503);
+      // The next call retries the heal once sign-up recovers.
+      signUpStatus = 200;
+      expect(await auth.token(refresh: false), 'id-new');
+      expect(store.values['dekki.identity.idToken'], 'id-new');
+    },
+  );
+
+  test('a successful refresh resets the failure streak (#1750)', () async {
+    var refreshStatus = 503;
+    var signUps = 0;
+    final client = MockClient((request) async {
+      if (request.url.host == 'securetoken.googleapis.com') {
+        if (refreshStatus != 200) {
+          return http.Response('Service Unavailable', refreshStatus);
+        }
+        return http.Response(
+          jsonEncode({
+            'id_token': 'id-refreshed',
+            'refresh_token': 'rt-refreshed',
+            'expires_in': '3600',
+          }),
+          200,
+        );
+      }
+      signUps++;
+      return http.Response('{}', 200);
+    });
+    addTearDown(client.close);
+
+    final store = MemoryStore()
+      ..values['dekki.identity.idToken'] = 'id-old'
+      ..values['dekki.identity.refreshToken'] = 'rt-old'
+      ..values['dekki.identity.expiresAtMs'] = '0';
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: store,
+      httpClient: client,
+      log: (_) {},
+    );
+    expect(await auth.token(refresh: false), isNull);
+    expect(await auth.token(refresh: false), isNull);
+    refreshStatus = 200;
+    expect(await auth.token(refresh: false), 'id-refreshed');
+    // Expire again: two more failures are a fresh streak, not a heal.
+    store.values['dekki.identity.expiresAtMs'] = '0';
+    refreshStatus = 503;
+    expect(await auth.token(refresh: false), isNull);
+    expect(await auth.token(refresh: false), isNull);
+    expect(signUps, 0);
+    expect(store.values['dekki.identity.idToken'], 'id-refreshed');
+  });
+
+  test(
+    'empty stored tokens sign up fresh instead of failing (#1750)',
+    () async {
+      final hosts = <String>[];
+      final client = MockClient((request) async {
+        hosts.add(request.url.host);
+        return http.Response(
+          jsonEncode({
+            'idToken': 'id-new',
+            'refreshToken': 'rt-new',
+            'localId': 'user-2',
+            'expiresIn': '3600',
+          }),
+          200,
+        );
+      });
+      addTearDown(client.close);
+
+      // A poisoned partial write: empty tokens with a future expiry
+      // must not hand out an empty bearer token forever.
+      final store = MemoryStore()
+        ..values['dekki.identity.idToken'] = ''
+        ..values['dekki.identity.refreshToken'] = ''
+        ..values['dekki.identity.expiresAtMs'] = '9999999999999';
+      final auth = IdentityPlatformAuth(
+        apiKey: 'api-key',
+        store: store,
+        httpClient: client,
+        log: (_) {},
+      );
+      expect(await auth.token(refresh: false), 'id-new');
+      expect(hosts, ['identitytoolkit.googleapis.com']);
+      expect(store.values['dekki.identity.idToken'], 'id-new');
+    },
+  );
+
+  test('sign-up failure records the sign-up step (#1750)', () async {
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode({
+          'error': {'message': 'OPERATION_NOT_ALLOWED'},
+        }),
+        400,
+      );
+    });
+    addTearDown(client.close);
+
+    final logs = <String>[];
+    final auth = IdentityPlatformAuth(
+      apiKey: 'api-key',
+      store: MemoryStore(),
+      httpClient: client,
+      log: logs.add,
+    );
+    expect(await auth.token(refresh: false), isNull);
+    expect(auth.lastFailure?.step, GuestTokenFailureStep.anonymousSignUp);
+    expect(auth.lastFailure?.code, 'anonymous-sign-up');
+    expect(auth.lastFailure?.statusCode, 400);
+    expect(logs.single, contains('anonymous-sign-up'));
+    expect(logs.single, isNot(contains('api-key')));
+  });
 
   test('a stalled sign-up throws TimeoutException (#737)', () async {
     final stalled = Completer<http.Response>();
