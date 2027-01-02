@@ -68,7 +68,13 @@
 //!   same reasoning one turn later again: it is a ten-turn
 //!   plan, where cost alone can tie the queen that preserves
 //!   a triple and eight singles with the triple, and strength
-//!   then spends the triple. An unbeatable lead that leaves
+//!   then spends the triple. A lead that leaves exactly ten
+//!   combinations goes before hand cost next, behind the
+//!   nine-combination tier, on the same reasoning one turn
+//!   later again: it is an eleven-turn plan, where cost alone
+//!   can tie the queen that preserves a triple and nine
+//!   singles with the triple, and strength then spends the
+//!   triple. An unbeatable lead that leaves
 //!   exactly one combination goes first instead: nobody can
 //!   beat it, so no opponent gets a play before the lead
 //!   returns and the remaining combination goes out.
@@ -370,7 +376,12 @@ pub fn choose_action(view: &SeatView, legal: &[Action]) -> Option<Action> {
 /// nine combinations ranks ahead of hand cost after that: a
 /// triple, eight singles and a queen is a ten-turn plan if
 /// the queen leads, but cost ties that single with the
-/// triple, and strength then spends the triple.
+/// triple, and strength then spends the triple. A lead
+/// leaving exactly ten combinations ranks ahead of hand
+/// cost after that: a triple, nine singles and a queen is
+/// an eleven-turn plan if the queen leads, but cost ties
+/// that single with the triple, and strength then spends
+/// the triple.
 fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Card>> {
     // An unbeatable lead that leaves exactly one combination is a
     // forced finish: nobody can beat it, so the lead comes back with
@@ -465,6 +476,21 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
             && !seven
             && !eight
             && is_nine_combinations(&rest);
+        // Likewise, a hand that partitions into nine combinations
+        // often also partitions into ten (a triple and eight
+        // singles is also a pair and nine singles), so the
+        // ten-combination tier counts only hands the earlier
+        // tiers do not already cover.
+        let ten = !one
+            && !two
+            && !three
+            && !four
+            && !five
+            && !six
+            && !seven
+            && !eight
+            && !nine
+            && is_ten_combinations(&rest);
         (
             lead_risk(
                 cards,
@@ -474,15 +500,20 @@ fn best_lead<'a>(view: &SeatView, plays: &[&'a Vec<Card>]) -> Option<&'a Vec<Car
                 highest_triple,
                 highest_five,
             ),
-            u8::from(!one),
-            u8::from(!two),
-            u8::from(!three),
-            u8::from(!four),
-            u8::from(!five),
-            u8::from(!six),
-            u8::from(!seven),
-            u8::from(!eight),
-            u8::from(!nine),
+            // The combination tiers in order, as one array so the
+            // key stays within the tuple `Ord` arity.
+            [
+                u8::from(!one),
+                u8::from(!two),
+                u8::from(!three),
+                u8::from(!four),
+                u8::from(!five),
+                u8::from(!six),
+                u8::from(!seven),
+                u8::from(!eight),
+                u8::from(!nine),
+                u8::from(!ten),
+            ],
             hand_cost(&rest),
             strength(cards),
         )
@@ -5322,6 +5353,131 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(vec![card(Rank::Queen, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
+    fn leads_the_queen_that_leaves_a_triple_and_nine_singles() {
+        // A triple of jacks, nine singles and a queen. Leading
+        // the queen leaves the triple and nine singles — ten
+        // combinations, not nine, since no pair, straight or
+        // flush groups them further. Leading the triple ties
+        // on hand cost (ten rank groups either way, ace
+        // credited) and wins on strength, leaving ten loose
+        // singles, so cost alone spends the triple; the
+        // ten-combination tier leads the queen instead.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Clubs),
+        ];
+        let v = view(hand, Vec::new(), [13, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Jack, Suit::Diamonds),
+                card(Rank::Jack, Suit::Clubs),
+                card(Rank::Jack, Suit::Hearts),
+            ]),
+            Action::Play(vec![card(Rank::Queen, Suit::Hearts)]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![card(Rank::Queen, Suit::Hearts)]))
+        );
+    }
+
+    #[test]
+    fn leads_a_triple_not_a_queen_leaving_ten_combinations_into_a_one_card_seat() {
+        // The complement: the same hand would lead the queen to
+        // leave ten combinations, but a seat holds one card
+        // and could follow a single to go out, so lead risk
+        // still ranks ahead of the ten-combination tier and
+        // the triple leads instead — a triple cannot be
+        // followed by a one-card seat.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Ten, Suit::Hearts),
+            card(Rank::Jack, Suit::Diamonds),
+            card(Rank::Jack, Suit::Clubs),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Clubs),
+        ];
+        let v = view(hand, Vec::new(), [13, 1, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![
+                card(Rank::Jack, Suit::Diamonds),
+                card(Rank::Jack, Suit::Clubs),
+                card(Rank::Jack, Suit::Hearts),
+            ]),
+            Action::Play(vec![card(Rank::Queen, Suit::Hearts)]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Jack, Suit::Diamonds),
+                card(Rank::Jack, Suit::Clubs),
+                card(Rank::Jack, Suit::Hearts),
+            ]))
+        );
+    }
+
+    #[test]
+    fn leads_a_triple_leaving_nine_combinations_ahead_of_ten() {
+        // The other complement: a triple of 3s, a pair of 5s
+        // and eight singles. Leading the triple leaves the
+        // pair and eight singles — nine combinations — while
+        // leading one 5 leaves the triple and nine singles,
+        // exactly ten. The nine-combination tier still ranks
+        // ahead of the ten-combination tier, so the triple
+        // leads.
+        let hand = vec![
+            card(Rank::Three, Suit::Diamonds),
+            card(Rank::Three, Suit::Clubs),
+            card(Rank::Three, Suit::Hearts),
+            card(Rank::Four, Suit::Clubs),
+            card(Rank::Five, Suit::Diamonds),
+            card(Rank::Five, Suit::Spades),
+            card(Rank::Six, Suit::Hearts),
+            card(Rank::Eight, Suit::Clubs),
+            card(Rank::Nine, Suit::Spades),
+            card(Rank::Jack, Suit::Hearts),
+            card(Rank::Queen, Suit::Hearts),
+            card(Rank::King, Suit::Spades),
+            card(Rank::Ace, Suit::Clubs),
+        ];
+        let v = view(hand, Vec::new(), [13, 9, 9, 9]);
+        let legal = vec![
+            Action::Play(vec![card(Rank::Five, Suit::Diamonds)]),
+            Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Three, Suit::Hearts),
+            ]),
+        ];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(vec![
+                card(Rank::Three, Suit::Diamonds),
+                card(Rank::Three, Suit::Clubs),
+                card(Rank::Three, Suit::Hearts),
+            ]))
         );
     }
 
