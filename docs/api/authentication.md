@@ -51,6 +51,18 @@ table. The guest's memberships are tied to the guest principal, so keep
 the same anonymous credential across sessions (the app stores it) or the
 tables will not recognise the player.
 
+The app self-heals a stored guest credential that can no longer produce
+a token (#1750): a refresh the Secure Token endpoint rejects with a 400
+signs up a fresh guest at once, and repeated transient refresh failures
+(three in a row in a session) fall back to a fresh anonymous sign-up
+instead of answering "unavailable" indefinitely. The stored credential
+is only replaced once that sign-up succeeds, so a failed recovery keeps
+the old guest. A fresh sign-up is a new principal: the old guest's
+tables do not carry over. When token acquisition still fails, the app
+surfaces which step failed — `token-refresh`, `anonymous-sign-up`,
+`guest-config`, or `api-call` when the table-service call itself
+failed — in the create-table error and logs, without logging tokens.
+
 ## Google and Apple sign-in
 
 Google (`google.com`) and Apple (`apple.com`) providers are declared

@@ -423,6 +423,37 @@ void main() {
     expect(recorded.single.values.join(' '), isNot(contains('Friday cards')));
   });
 
+  testWidgets('an unavailable failure shows its diagnostic code (#1750)', (
+    tester,
+  ) async {
+    final recorded = <Map<String, Object?>>[];
+    final reporter = CrashReporter(sink: _RecordingSink(recorded.add));
+    final creator = _TestCreator(
+      exception: const InviteException(
+        InviteFailure.unavailable,
+        diagnosticCode: 'token-refresh',
+      ),
+    );
+    await _pumpCreatePage(tester, creator: creator, reporter: reporter);
+
+    await tester.enterText(find.byType(TextField).first, 'Friday cards');
+    await tester.tap(find.widgetWithText(FilledButton, 'Create table'));
+    await tester.pumpAndSettle();
+
+    // The failing step is in the note, so a screenshot identifies
+    // it, and in the crash report context.
+    expect(
+      find.textContaining(
+        'Couldn\u2019t reach Dekki (token-refresh). '
+        'Your table name and choices are saved',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Try again'), findsOneWidget);
+    final context = recorded.single['context'] as Map<String, Object?>;
+    expect(context['diagnostic'], 'token-refresh');
+  });
+
   testWidgets('a successful create reports nothing (#587)', (tester) async {
     final recorded = <Map<String, Object?>>[];
     final reporter = CrashReporter(sink: _RecordingSink(recorded.add));

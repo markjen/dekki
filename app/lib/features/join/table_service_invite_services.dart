@@ -14,6 +14,15 @@
 /// Nearby mode before calling, and the local host lands with #31. A
 /// direct call with [TableMode.nearby] answers `unavailable` rather
 /// than pretending to pair.
+///
+/// An `unavailable` failure carries a diagnostic code naming the
+/// failing step (#1750): the guest token step (`token-refresh` /
+/// `anonymous-sign-up` / `guest-config`, from
+/// [IdentityPlatformAuth.lastFailure]) when no token could be
+/// produced, or `api-call` when the table-service call itself
+/// failed. The create screen surfaces the code and the crash report
+/// carries it, so a failure that never reaches the API is
+/// distinguishable from one that does.
 library;
 
 import 'dart:async';
@@ -136,7 +145,10 @@ final class TableServiceInviteServices extends InviteServices
   Future<T> _call<T>(Future<T> Function(String? token) attempt) async {
     final token = await _tokenWithRetry();
     if (token == null) {
-      throw const InviteException(InviteFailure.unavailable);
+      throw InviteException(
+        InviteFailure.unavailable,
+        diagnosticCode: _tokenDiagnosticCode(),
+      );
     }
     try {
       return await _attemptWithRefresh(attempt, token);
@@ -175,6 +187,17 @@ final class TableServiceInviteServices extends InviteServices
     }
   }
 
+  /// Diagnostic code for a token that could not be produced: the
+  /// guest sign-in step that failed (#1750), or `guest-token` when
+  /// the provider does not report one.
+  String _tokenDiagnosticCode() {
+    final provider = tokens;
+    if (provider is IdentityPlatformAuth) {
+      return provider.lastFailure?.code ?? 'guest-token';
+    }
+    return 'guest-token';
+  }
+
   /// Run [attempt] with [token], refreshing once and retrying when the
   /// service answers `unauthenticated`. A missing refreshed token
   /// answers `unavailable` without a network call.
@@ -186,20 +209,34 @@ final class TableServiceInviteServices extends InviteServices
       return await attempt(token);
     } on transport.InviteConnectError catch (error) {
       if (error.code != 'unauthenticated') rethrow;
-      final refreshed = await tokens.token(refresh: true);
-      if (refreshed == null) {
-        throw const InviteException(InviteFailure.unavailable);
-      }
-      return attempt(refreshed);
+      return attempt(await _refreshedToken());
     } on TableConnectError catch (error) {
       // History/recent reads share this path (#541).
       if (error.code != 'unauthenticated') rethrow;
-      final refreshed = await tokens.token(refresh: true);
-      if (refreshed == null) {
-        throw const InviteException(InviteFailure.unavailable);
-      }
-      return attempt(refreshed);
+      return attempt(await _refreshedToken());
     }
+  }
+
+  /// Force-refresh the token after `unauthenticated`. A missing or
+  /// thrown refresh answers `unavailable` with the token step's
+  /// diagnostic code (#1750), without a network call to the API.
+  Future<String> _refreshedToken() async {
+    final String? refreshed;
+    try {
+      refreshed = await tokens.token(refresh: true);
+    } on Object {
+      throw InviteException(
+        InviteFailure.unavailable,
+        diagnosticCode: _tokenDiagnosticCode(),
+      );
+    }
+    if (refreshed == null) {
+      throw InviteException(
+        InviteFailure.unavailable,
+        diagnosticCode: _tokenDiagnosticCode(),
+      );
+    }
+    return refreshed;
   }
 
   /// Whether [error] is a transient failure worth one retry: a thrown
@@ -259,7 +296,12 @@ final class TableServiceInviteServices extends InviteServices
         }
       }
     }
-    return const InviteException(InviteFailure.unavailable);
+    // The call reached (or tried to reach) the API: distinguish it
+    // from a guest token failure that never did (#1750).
+    return const InviteException(
+      InviteFailure.unavailable,
+      diagnosticCode: 'api-call',
+    );
   }
 
   /// Parse a `name_kind` metadata value back to its [NameKind].
@@ -336,7 +378,10 @@ final class TableServiceInviteServices extends InviteServices
       if (!response.hasSession() ||
           response.session.sessionId.isEmpty ||
           response.joinCode.isEmpty) {
-        throw const InviteException(InviteFailure.unavailable);
+        throw const InviteException(
+          InviteFailure.unavailable,
+          diagnosticCode: 'api-call',
+        );
       }
       return CreatedTable(
         sessionId: response.session.sessionId,
@@ -379,7 +424,10 @@ final class TableServiceInviteServices extends InviteServices
         ),
       );
       if (!response.hasSession() || response.session.sessionId.isEmpty) {
-        throw const InviteException(InviteFailure.unavailable);
+        throw const InviteException(
+          InviteFailure.unavailable,
+          diagnosticCode: 'api-call',
+        );
       }
       return JoinedTable(
         sessionId: response.session.sessionId,
