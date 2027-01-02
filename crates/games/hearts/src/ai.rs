@@ -37,12 +37,16 @@
 //!   every seat behind known void in spades, or the ace itself
 //!   winning), not when her points are what carry that winner to the
 //!   match target while another seat stands below this one,
-//!   mirroring the discard below — and, last to act following
-//!   hearts, does not duck a heart whose point carries the winner
-//!   to the target in that same position when winning the trick
+//!   mirroring the discard below — and, last or effectively last
+//!   to act (every seat behind known void in the led suit and
+//!   unable to shed a point, so a winning card collects exactly
+//!   the trick as it stands), does not duck under a winner the
+//!   trick points already carry to the target — nor duck a heart
+//!   whose own point is the one that carries it there — while
+//!   another seat stands below this one, when winning the trick
 //!   and collecting its points would not end the match lost
-//!   either, since every follower sheds the same point and
-//!   winning is the only alternative — and sheds high
+//!   either, since ducking lets that winner collect and end the
+//!   match and winning is the only alternative — and sheds high
 //!   cards on tricks that carry no
 //!   points. When every seat still to act is known void in the led
 //!   suit, nobody behind can overtake, so a winning card is played as
@@ -524,6 +528,93 @@ fn shed_ends_match_lost(view: &SeatView, winner: Seat, trick_points: i32, card: 
     })
 }
 
+/// Whether ducking with `card` under `winner` ends the match lost:
+/// either `card`'s own point is the shed that carries `winner` to
+/// the target (the marginal heart, as in [`shed_ends_match_lost`]),
+/// or the `trick_points` already in the trick carry `winner` there
+/// by themselves, whatever the duck card is worth — in both cases
+/// while some other seat stands strictly below this seat on the
+/// projection, so the match would end without this seat among the
+/// winners. The caller must know `winner` is settled; a winner
+/// already at the target before this trick is not carried there by
+/// the duck, so that case does not count.
+fn duck_ends_match_lost(view: &SeatView, winner: Seat, trick_points: i32, card: Card) -> bool {
+    let target = i32::try_from(view.target_score).unwrap_or(i32::MAX);
+    let projected = |seat: Seat| {
+        let index = seat_index(seat);
+        view.match_scores[index] + view.taken_points[index]
+    };
+    let winner_before_trick = projected(winner);
+    let winner_with_trick = winner_before_trick + trick_points;
+    let marginal = winner_with_trick < target && winner_with_trick + points(card) >= target;
+    let already_carried = winner_before_trick < target && winner_with_trick >= target;
+    if !marginal && !already_carried {
+        return false;
+    }
+    let winner_final = winner_with_trick + points(card);
+    let mine = projected(view.seat);
+    (1..=4).map(Seat).any(|seat| {
+        seat != view.seat
+            && (if seat == winner {
+                winner_final
+            } else {
+                projected(seat)
+            }) < mine
+    })
+}
+
+/// Whether no seat still to act can shed a point onto the trick:
+/// each such seat is known void in spades while the queen is out,
+/// and known void in hearts while an unseen heart could still be
+/// held. Only meaningful when every seat behind is known void in
+/// the led suit (effectively last), so a seat behind can only shed
+/// — and then its shed can only be a non-point card, so a winning
+/// card collects exactly the trick as it stands.
+fn behind_cannot_shed_point(view: &SeatView) -> bool {
+    let spade_voids = view.known_voids(Suit::Spades);
+    let heart_voids = view.known_voids(Suit::Hearts);
+    let unseen_heart = Rank::ALL.iter().any(|rank| {
+        let heart = Card::new(*rank, Suit::Hearts);
+        !view.seen(heart) && !view.hand.contains(&heart)
+    });
+    (1..=4).map(Seat).all(|seat| {
+        seat == view.seat
+            || view
+                .trick
+                .iter()
+                .any(|(played_seat, _)| *played_seat == seat)
+            || (!(view.queen_out() && !spade_voids.contains(&seat))
+                && !(unseen_heart && !heart_voids.contains(&seat)))
+    })
+}
+
+/// Whether this seat holds a card that beats `winner_card` in the
+/// led suit — never the queen of spades, who is never played to
+/// win — and collecting `trick_points` plus that card's own points
+/// keeps this seat below the target, or ends the match with this
+/// seat lowest (a tie for lowest is a shared win). The caller must
+/// know the collection is exact: last to act, or effectively last
+/// with no seat behind able to shed a point.
+fn win_keeps_match_alive(view: &SeatView, led: Suit, winner_card: Card, trick_points: i32) -> bool {
+    let target = i32::try_from(view.target_score).unwrap_or(i32::MAX);
+    let projected = |seat: Seat| {
+        let index = seat_index(seat);
+        view.match_scores[index] + view.taken_points[index]
+    };
+    view.hand.iter().any(|candidate| {
+        *candidate != QUEEN_OF_SPADES
+            && candidate.suit() == led
+            && rank_value(*candidate) > rank_value(winner_card)
+            && {
+                let collected = projected(view.seat) + trick_points + points(*candidate);
+                collected < target
+                    || (1..=4)
+                        .map(Seat)
+                        .all(|seat| seat == view.seat || projected(seat) >= collected)
+            }
+    })
+}
+
 /// Score a play. Higher is better. `legal` is the full legal set, so
 /// the score can reason about the alternatives (for example whether
 /// ducking is possible at all).
@@ -768,8 +859,21 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         // seat to the match target while another seat stands below
         // this one, dropping her ends the match without this seat
         // among the winners, so duck with another spade instead, as
-        // the discard does.
+        // the discard does. The same holds when the trick points
+        // already carry the winner to the target by themselves and
+        // this seat is last or effectively last with no seat behind
+        // able to shed a point: dropping her (or ducking low) lets
+        // that winner collect and end the match lost, so when
+        // winning with the ace instead collects exactly the trick
+        // and keeps the match alive, rank her below that winner.
         if winner_settled && shed_ends_match_lost(view, winner_seat, trick_points, card) {
+            return -1000;
+        }
+        if effectively_last
+            && behind_cannot_shed_point(view)
+            && duck_ends_match_lost(view, winner_seat, trick_points, card)
+            && win_keeps_match_alive(view, led, winner_card, trick_points)
+        {
             return -1000;
         }
         return if rank_value(winner_card) > rank_value(card) {
@@ -808,57 +912,33 @@ fn play_score(view: &SeatView, card: Card) -> i32 {
         };
     }
     if !beats_winner {
-        // Last to act following hearts, ducking still sheds this
-        // heart's point onto the settled winner. When that point
-        // is what carries the winner to the match target while
-        // another seat stands below this one, the duck ends the
-        // match without this seat among the winners, mirroring
-        // the queen follow above — but every follower is a heart,
-        // so the only alternative is winning the trick and
-        // collecting its points instead. Rank the duck below that
-        // winner when collecting them keeps this seat below the
-        // target, or ends the match with this seat lowest; when
-        // collecting would end the match lost too, the duck
-        // stands. The same holds effectively last — every seat
-        // behind known void in hearts, so nobody can overtake —
-        // when no seat behind can shed a point either (each also
-        // known void in spades while the queen is out; a heart
-        // void cannot shed a heart): a winning heart then
-        // collects exactly the trick as it stands, as if
-        // genuinely last. A seat behind that could shed the
-        // queen onto the winner keeps the duck, since the
+        // Last or effectively last to act, ducking lets the settled
+        // winner collect the trick. When the trick points already
+        // carry that winner to the match target by themselves —
+        // whatever the led suit and whatever the duck card is
+        // worth — or, following hearts, this heart's own point is
+        // the one that carries it there, the duck ends the match
+        // while another seat stands below this one, without this
+        // seat among the winners. Winning the trick and collecting
+        // its points instead is the only alternative, so rank the
+        // duck below that winner when collecting keeps this seat
+        // below the target, or ends the match with this seat
+        // lowest; when collecting would end the match lost too,
+        // the duck stands. Effectively last — every seat behind
+        // known void in the led suit, so nobody can overtake —
+        // counts only when no seat behind can shed a point either
+        // (each also known void in spades while the queen is out
+        // and in hearts while a heart is unseen): a winning card
+        // then collects exactly the trick as it stands, as if
+        // genuinely last. A seat behind that could shed the queen
+        // or a heart onto the winner keeps the duck, since the
         // collection would no longer be exact.
-        let spade_voids = view.known_voids(Suit::Spades);
-        let behind_cannot_shed_point = (1..=4).map(Seat).all(|seat| {
-            seat == view.seat
-                || view
-                    .trick
-                    .iter()
-                    .any(|(played_seat, _)| *played_seat == seat)
-                || !(view.queen_out() && !spade_voids.contains(&seat))
-        });
         if effectively_last
-            && behind_cannot_shed_point
-            && led == Suit::Hearts
-            && shed_ends_match_lost(view, winner_seat, trick_points, card)
+            && behind_cannot_shed_point(view)
+            && duck_ends_match_lost(view, winner_seat, trick_points, card)
+            && win_keeps_match_alive(view, led, winner_card, trick_points)
         {
-            let target = i32::try_from(view.target_score).unwrap_or(i32::MAX);
-            let projected = |seat: Seat| {
-                let index = seat_index(seat);
-                view.match_scores[index] + view.taken_points[index]
-            };
-            let win_keeps_match_alive = view.hand.iter().any(|candidate| {
-                candidate.suit() == led && rank_value(*candidate) > rank_value(winner_card) && {
-                    let collected = projected(view.seat) + trick_points + points(*candidate);
-                    collected < target
-                        || (1..=4)
-                            .map(Seat)
-                            .all(|seat| seat == view.seat || projected(seat) >= collected)
-                }
-            });
-            if win_keeps_match_alive {
-                return -1000;
-            }
+            return -1000;
         }
         // Ducking under the winner: shed the highest card that still
         // loses, so high cards leave on someone else's trick. This is
@@ -4831,6 +4911,138 @@ mod tests {
         assert_eq!(
             choose_action(&v, &legal),
             Some(Action::Play(card(Rank::Queen, Suit::Hearts)))
+        );
+    }
+
+    #[test]
+    fn follow_does_not_duck_under_a_point_trick_that_ends_the_match_while_another_seat_leads() {
+        // Last to act under seat 2's king of clubs, seat 1 would
+        // normally duck with the queen and keep the ace. But the
+        // trick already carries two hearts, so ducking lets seat 2
+        // collect them and carry itself from 98 to the target,
+        // ending the match — and seat 3, on 30, stands below seat
+        // 1's 50, so seat 3 would win. The duck card itself is no
+        // point; the points already in the trick do the damage.
+        // Winning with the ace collects the two hearts instead and
+        // keeps seat 1 on 52, so the ace goes.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Clubs),
+            card(Rank::Queen, Suit::Clubs),
+        ]);
+        v.trick = vec![
+            (Seat(2), card(Rank::King, Suit::Clubs)),
+            (Seat(3), card(Rank::Five, Suit::Hearts)),
+            (Seat(4), card(Rank::Six, Suit::Hearts)),
+        ];
+        v.match_scores = [50, 98, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+        // Control: with seat 1 lowest the duck ends the match in
+        // its favour, so it ducks as usual.
+        v.match_scores = [20, 98, 30, 60];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
+        );
+        // Control: winning would end the match lost too — seat 1
+        // on 98 collects two points and reaches the target with
+        // seat 3 below it — so the duck stands.
+        v.match_scores = [98, 98, 30, 60];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
+        );
+        // Effectively last holds too: seat 3's king of clubs is
+        // winning a trick carrying one heart and seat 2, still to
+        // act behind this seat, is known void in clubs, hearts,
+        // and spades — it shed a diamond on each lead. Nobody
+        // behind can overtake, and seat 2 can hold neither a heart
+        // nor the queen of spades, so its shed can only be a
+        // non-point card. Ducking lets seat 3 collect the heart
+        // and reach the target from 99 with seat 4 below seat 1,
+        // while winning with the ace collects exactly that heart
+        // and keeps seat 1 on 51, so the ace goes.
+        let club_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Clubs)),
+            (Seat(4), card(Rank::Three, Suit::Clubs)),
+            (Seat(1), card(Rank::Four, Suit::Clubs)),
+            (Seat(2), card(Rank::Six, Suit::Diamonds)),
+        ];
+        let heart_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Hearts)),
+            (Seat(4), card(Rank::Three, Suit::Hearts)),
+            (Seat(1), card(Rank::Four, Suit::Hearts)),
+            (Seat(2), card(Rank::Five, Suit::Diamonds)),
+        ];
+        let spade_void = vec![
+            (Seat(3), card(Rank::Two, Suit::Spades)),
+            (Seat(4), card(Rank::Three, Suit::Spades)),
+            (Seat(1), card(Rank::Four, Suit::Spades)),
+            (Seat(2), card(Rank::Seven, Suit::Diamonds)),
+        ];
+        v.trick = vec![
+            (Seat(3), card(Rank::King, Suit::Clubs)),
+            (Seat(4), card(Rank::Five, Suit::Hearts)),
+        ];
+        v.played = [club_void.clone(), heart_void, spade_void.clone()].concat();
+        v.match_scores = [50, 60, 99, 30];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Clubs)))
+        );
+        // Control: seat 2 is not known void in hearts, so it could
+        // shed a heart onto a winning ace and the collection is no
+        // longer exact; the duck stands as before.
+        v.played = [club_void, spade_void].concat();
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Queen, Suit::Clubs)))
+        );
+    }
+
+    #[test]
+    fn follow_does_not_drop_the_queen_under_a_point_trick_that_ends_the_match() {
+        // Last to act under seat 2's king of spades, seat 1 would
+        // normally drop the queen and keep the ace. But the trick
+        // already carries two hearts, so dropping her (or ducking
+        // low) lets seat 2 collect them and carry itself from 98
+        // to the target, ending the match — and seat 3, on 30,
+        // stands below seat 1's 50, so seat 3 would win. Winning
+        // with the ace collects the two hearts instead and keeps
+        // seat 1 on 52, so the ace goes and the queen stays.
+        let mut v = view(vec![
+            card(Rank::Ace, Suit::Spades),
+            QUEEN_OF_SPADES,
+            card(Rank::Two, Suit::Spades),
+        ]);
+        v.trick = vec![
+            (Seat(2), card(Rank::King, Suit::Spades)),
+            (Seat(3), card(Rank::Five, Suit::Hearts)),
+            (Seat(4), card(Rank::Six, Suit::Hearts)),
+        ];
+        v.match_scores = [50, 98, 30, 60];
+        let legal = plays(&v.hand.clone());
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(card(Rank::Ace, Suit::Spades)))
+        );
+        // Control: with seat 1 lowest the drop ends the match in
+        // its favour, so the queen drops as usual.
+        v.match_scores = [20, 98, 30, 60];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
+        );
+        // Control: winning would end the match lost too — seat 1
+        // on 98 collects two points and reaches the target with
+        // seat 3 below it — so the queen drops as usual.
+        v.match_scores = [98, 98, 30, 60];
+        assert_eq!(
+            choose_action(&v, &legal),
+            Some(Action::Play(QUEEN_OF_SPADES))
         );
     }
 
